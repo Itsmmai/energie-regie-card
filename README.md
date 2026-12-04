@@ -89,6 +89,30 @@ price: sensor.electricity_price
 | `battery_name` | Titel van de accu-popup (`Thuisaccu`) |
 | `irradiance_source` | Onderschrift bij de instralingstegel, bv. `Buienradar` |
 
+### Kleuren
+| Optie | Betekenis |
+|---|---|
+| `theme` | Kleurset: `regie` (standaard, donkerblauw), `nacht` (zwart, gedimd), `grafiet` (neutraal donker), `licht` of `ha` (volgt je Home Assistant-thema). Of automatisch: `auto` (volgt licht/donker van HA) of `zon` (dag/nacht via `sun.sun`). Een entiteit mag ook: een `input_select` met een setnaam als status, of een `input_boolean` (aan = nacht, uit = dag) |
+| `theme_day`, `theme_night` | Welke set overdag en 's nachts bij `auto`, `zon` of een aan/uit-entiteit (`licht` en `nacht`) |
+| `colors` | Losse kleuren overschrijven. Geldt voor alle sets, of alleen voor één set als je hem onder de setnaam zet |
+
+Alle kleuren in kaart, grafieken en popups komen uit dezelfde set, zodat alles bij elkaar past. Te overschrijven namen:
+`bg1`, `bg2`, `glow`, `panel`, `surface`, `deep`, `line`, `txt`, `mut`, `dim`, `green`, `yellow`, `red`, `cyan`, `orange`,
+`purple`, `teal`, `blue`, `slate`, `home`, `batt`, `gas`, `gas2`, `water`, `water2`.
+
+```yaml
+theme: zon            # overdag licht, na zonsondergang nacht
+theme_day: licht
+theme_night: nacht
+colors:
+  green: "#00c853"    # in alle sets
+  nacht:
+    txt: "#b0b8c4"    # alleen in de nachtset nog iets zachter
+```
+
+Voor een wandtablet kun je ook een automatisering laten schakelen, bijvoorbeeld een `input_select.energie_thema`
+met de opties `licht`, `nacht`, `grafiet` en `theme: input_select.energie_thema` in de kaart.
+
 ### Energiestromen (vermogen in kW)
 | Optie | Betekenis |
 |---|---|
