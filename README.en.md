@@ -31,7 +31,7 @@ An energy dashboard for Home Assistant in a single card, built for a wall tablet
 
 ### Manual
 1. Copy `dist/energie-regie-card.js` to `/config/www/energie-regie/`.
-2. Add a resource: **Settings → Dashboards → ⋮ → Resources** → `/local/energie-regie/energie-regie-card.js?v=0.9.0`, type **JavaScript module**.
+2. Add a resource: **Settings → Dashboards → ⋮ → Resources** → `/local/energie-regie/energie-regie-card.js?v=0.10.0`, type **JavaScript module**.
 
 ## Usage
 
@@ -90,6 +90,30 @@ price: sensor.electricity_price
 | `battery_name` | Title of the battery popup (`Thuisaccu`) |
 | `irradiance_source` | Caption under the irradiance tile, e.g. `Buienradar` |
 
+### Colours
+| Option | Meaning |
+|---|---|
+| `theme` | Colour set: `regie` (default, dark blue), `nacht` (black, dimmed), `grafiet` (neutral dark), `licht` (light) or `ha` (follows your Home Assistant theme). Or automatic: `auto` (follows HA's light/dark mode) or `zon` (day/night via `sun.sun`). An entity is also allowed: an `input_select` with a set name as its state, or an `input_boolean` (on = night, off = day) |
+| `theme_day`, `theme_night` | Which set to use during the day and at night with `auto`, `zon` or an on/off entity (`licht` and `nacht`) |
+| `colors` | Override individual colours. Applies to all sets, or to one set only if you put it under the set name |
+
+All colours in the card, charts and popups come from the same set, so everything matches. Names you can override:
+`bg1`, `bg2`, `glow`, `panel`, `surface`, `deep`, `line`, `txt`, `mut`, `dim`, `green`, `yellow`, `red`, `cyan`, `orange`,
+`purple`, `teal`, `blue`, `slate`, `home`, `batt`, `gas`, `gas2`, `water`, `water2`.
+
+```yaml
+theme: zon            # light during the day, night after sunset
+theme_day: licht
+theme_night: nacht
+colors:
+  green: "#00c853"    # in all sets
+  nacht:
+    txt: "#b0b8c4"    # a bit softer, in the night set only
+```
+
+For a wall tablet you can also let an automation switch it, for example an `input_select.energie_thema`
+with the options `licht`, `nacht`, `grafiet` and `theme: input_select.energie_thema` in the card.
+
 ### Energy flows (power in kW)
 | Option | Meaning |
 |---|---|
@@ -101,7 +125,24 @@ price: sensor.electricity_price
 | `ems_mode` | Mode of the energy management system (display only) |
 
 ### Car and charging
-`car_name`, `car_model`, `car_image_entity` (an `image.*` entity) or `car_image` (your own path, e.g. `/local/car.png`), `car_soc`, `car_range`, `car_fuel_range`, `charge_power` (kW), `charging`, `connected`, `plan_end`, `plan_time`, `session_energy`, `session_price`, `evcc_mode` (`select.*` with options `off`/`smart`/`now`).
+`car_name` (make), `car_model`, `car_vehicle`, `car_color`, `car_image_entity` (an `image.*` entity) or `car_image`, `car_soc`, `car_range`, `car_fuel_range`, `charge_power` (kW), `charging`, `connected`, `plan_end`, `plan_time`, `session_energy`, `session_price`, `evcc_mode` (`select.*` with options `off`/`smart`/`now`).
+
+**evcc integration (recommended)**
+
+Requires: a running [evcc](https://evcc.io) and the **evcc integration for Home Assistant** ([marq24/ha-evcc](https://github.com/marq24/ha-evcc), installable via HACS/Marketplace). Then just pick the vehicle:
+
+```yaml
+type: custom:energie-regie-card
+car_vehicle: select.evcc_wallbox_vehicle_name
+```
+
+From that name the card derives the loadpoint (`evcc_wallbox`) and fills in by itself: `car_soc`, `car_range`, `charge_power`, `charging`, `connected`, `plan_end`, `plan_time`, `session_energy`, `session_price` and `evcc_mode` (e.g. `sensor.evcc_wallbox_vehicle_soc`, `select.evcc_wallbox_mode`). Only entities that exist are used. Anything you fill in yourself always takes precedence, useful for e.g. a better range from the car's own integration or `car_fuel_range` (petrol, not in evcc). If the selected vehicle doesn't exist, the car block shows a message with a link to the integration.
+
+**Which car and which picture**
+- `car_vehicle`: the evcc vehicle selector, e.g. `select.evcc_wallbox_vehicle_name`. When set, make and model follow the car evcc sees at the charger (title "Ford Kuga" → **FORD** Kuga). Otherwise `car_name` and `car_model` apply.
+- Picture, in this order: `car_image` (your own path or URL, e.g. `/local/car.png`) → `car_image_entity` → automatic.
+- Automatic: without a picture of your own, the card looks up a picture by make + first word of the model at imagin.studio, optionally in colour `car_color` (English colour name, e.g. `blue`, `white`, `grey`). Your browser fetches that picture from there; only make, model and colour are sent. `car_image: none` turns this off, `car_image: auto` uses the automatic picture even when there is a `car_image_entity`. No picture found → a car icon.
+- These fields are also in the visual editor under **Auto**.
 
 ### Prices and solar
 | Option | Meaning |
