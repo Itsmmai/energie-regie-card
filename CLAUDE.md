@@ -26,8 +26,8 @@ Geïnstalleerd via de HA Marketplace (opvolger van HACS) als plugin. Status: **a
 - Popups: Huis (verbruik per apparaat), Thuisaccu (meters, sankey "Energiestatistieken", 24 uur, gezondheid).
 
 ### Regels voor wijzigingen
-- Nieuwe optie? Toevoegen aan `ERC_DEFAULTS` (standaard `null`/leeg), documenteren in `README.md`.
-- Nieuw blok? Toevoegen aan `ERC_SECTIONS`, `SEC`, een losse kaartklasse, de editor, README en de lijst in `test/smoke.mjs`.
+- Nieuwe optie? Toevoegen aan `ERC_DEFAULTS` (standaard `null`/leeg), documenteren in `README.md` én de Engelse `README.en.md`.
+- Nieuw blok? Toevoegen aan `ERC_SECTIONS`, `SEC`, een losse kaartklasse, de editor, beide README's en de lijst in `test/smoke.mjs`.
 - Tekst die van de gebruiker komt altijd escapen (er is een `_e`/`esc`-helper).
 - Lege entiteiten (`null`) mogen nooit crashen: `_st(null)` geeft `undefined`; filter id-lijsten met `.filter(Boolean)`.
 - UI-teksten in het Nederlands.
