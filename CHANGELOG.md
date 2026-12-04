@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.0 (alpha)
+- Auto kiezen: `car_vehicle` (evcc-voertuigkeuze) neemt merk en model over van de auto aan de lader.
+- Automatische autofoto op merk/model (imagin.studio), met `car_color`; `car_image: none` of `auto`.
+- Zonder foto een auto-icoon in plaats van een lege plek.
+- Visuele editor: velden voor evcc-voertuig, merk, model, kleur en foto.
+- Autonaam wordt nu veilig weergegeven (geen HTML uit de config).
+
 ## 0.9.0 (alpha, eerste openbare versie)
 - Geen persoonlijke standaard-entiteiten meer; alles moet in de kaartconfig.
 - Nieuwe opties `battery_name` en `irradiance_source`.
