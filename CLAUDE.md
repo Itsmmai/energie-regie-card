@@ -62,8 +62,10 @@ Visueel testen kan alleen in Ab's eigen HA; vraag hem dan te kijken.
 - Ideeën: entiteit-kiezers in de editor, blok voor warmtepomp/stadsverwarming, een screenshot in de README (dan `images` weer uit de ignore-lijst van `validate.yml` halen; nodig voor opname in de standaard HACS-catalogus).
 - Wens: **signalering**. Berichten naar de mobiele app (`notify.mobile_app_*`), Pushover en andere `notify.*`-diensten,
   plus koppeling met alerting (HA `alert`, Alert2, Alert Redux). Let op: de kaart draait alleen als een dashboard open
-  staat, dus versturen hoort níet in de kaart maar in HA zelf. Richting: (1) blueprint(s) in de repo voor typische
-  signalen (negatieve prijs, accu vol/leeg, auto klaar met laden, hoog verbruik, waterlek) met een kiesbare
-  `notify`-dienst; (2) de kaart tóónt actieve meldingen (lijst `alerts:` met alert-entiteiten, badge in de header,
+  staat, dus versturen hoort níet in de kaart maar in HA zelf. Richting: (1) blueprint(s) in de repo met een kiesbare
+  `notify`-dienst. Gewenste signalen, eerst deze: **waterlek** (continu doorstromen, bv. > x l/min langer dan y min of
+  geen nulmoment in z uur), **hoog stroomverbruik** (netafname/huisverbruik boven drempel langer dan y min),
+  **hoog gasverbruik** (m³/uur of dagtotaal boven drempel). Daarna: negatieve prijs, accu vol/leeg, auto klaar met laden.
+  Drempels en duur als blueprint-invoer, met herhaal-/stilteperiode tegen spam; (2) de kaart tóónt actieve meldingen (lijst `alerts:` met alert-entiteiten, badge in de header,
   eventueel knop bevestigen/snoozen via de service van de alert-integratie).
 - Kleine, makkelijk terug te draaien HA-wijzigingen mag je doen; vraag eerst bij herstarts, updates, restores en beveiliging.
