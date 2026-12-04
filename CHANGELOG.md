@@ -6,6 +6,12 @@
 - `theme` mag ook een entiteit zijn (input_select met setnaam, of input_boolean: aan = nacht), handig voor automatiseringen.
 - `colors` om losse kleuren te overschrijven, voor alle sets of per set.
 - Alle kleuren in kaart, grafieken en popups komen nu uit één set variabelen; keuze ook in de visuele editor.
+- Volledige evcc-koppeling: met alleen `car_vehicle` (evcc-voertuigkeuze) vult de kaart merk, model, accu, actieradius, laadvermogen, laden/aangesloten, laadplan, sessie en laadmodus zelf in uit de evcc-integratie (marq24/ha-evcc). Eigen instellingen gaan voor.
+- Melding met link naar de evcc-integratie als het gekozen voertuig niet bestaat.
+- Automatische autofoto op merk/model (imagin.studio), met `car_color`; `car_image: none` of `auto`.
+- Zonder foto een auto-icoon in plaats van een lege plek.
+- Visuele editor: velden voor evcc-voertuig, merk, model, kleur en foto.
+- Autonaam wordt nu veilig weergegeven (geen HTML uit de config).
 
 ## 0.9.0 (alpha, eerste openbare versie)
 - Geen persoonlijke standaard-entiteiten meer; alles moet in de kaartconfig.

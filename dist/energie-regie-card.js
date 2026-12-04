@@ -23,6 +23,8 @@ const ERC_DEFAULTS = {
   load_power: null, ems_mode: null,
   // auto / laden
   car_name: "Auto", car_model: "", car_image_entity: null, car_image: null,
+  car_vehicle: null,             // evcc-voertuigkeuze (select.evcc_<laadpunt>_vehicle_name): naam volgt de auto aan de lader
+  car_color: "",                 // kleur voor de automatische foto (bv. blue, white, grey)
   car_soc: null, car_range: null, car_fuel_range: null, charge_power: null,
   charging: null, connected: null, plan_end: null, plan_time: null,
   session_energy: null, session_price: null, evcc_mode: null,
@@ -44,6 +46,16 @@ const ERC_DEFAULTS = {
   pv_max: 5,
   calendars: [], calendar_days: 7, calendar_max: 4, lights: [],
 };
+
+// laad-entiteiten van de evcc-integratie (https://github.com/marq24/ha-evcc); {p} = bv. evcc_wallbox
+const ERC_EVCC_MAP = {
+  car_soc: "sensor.{p}_vehicle_soc", car_range: "sensor.{p}_vehicle_range",
+  charge_power: "sensor.{p}_charge_power", charging: "binary_sensor.{p}_charging",
+  connected: "binary_sensor.{p}_connected", plan_end: "sensor.{p}_plan_projected_end",
+  plan_time: "sensor.{p}_effective_plan_time", session_energy: "sensor.{p}_session_energy",
+  session_price: "sensor.{p}_session_price", evcc_mode: "select.{p}_mode",
+};
+const ERC_EVCC_LINK = "https://github.com/marq24/ha-evcc";
 
 const ERC_THEMES = {
   regie: "Regie (donkerblauw)",
@@ -77,7 +89,8 @@ const d0Plus = (d0, i) => d0 + i * 900000;
 
 class EnergieRegieCard extends HTMLElement {
   setConfig(config) {
-    this._config = { ...ERC_DEFAULTS, ...(config || {}) };
+    this._user = { ...(config || {}) };
+    this._config = { ...ERC_DEFAULTS, ...this._user };
     this._built = false;
     this._priceKey = this._solarKey = this._gasKey = this._waterKey = this._skKey = null;
     this._useT = 0;
@@ -95,6 +108,7 @@ class EnergieRegieCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
+    this._applyEvcc();
     this._applyTheme();
     if (!this._built) this._build();
     if (!this._weatherSub && this._wid()) this._subscribeWeather();
@@ -288,14 +302,15 @@ class EnergieRegieCard extends HTMLElement {
       car: `
         <section class="panel car">
           <div class="carhead">
-            <div class="carname">${c.car_name} <span>${c.car_model}</span></div>
+            <div class="carname"><b id="cmake"></b> <span id="cmodel"></span></div>
             <div class="modes" id="modes">
               <button data-mode="off"><ha-icon icon="mdi:power"></ha-icon>Uit</button>
               <button data-mode="smart"><ha-icon icon="mdi:brain"></ha-icon>Slim</button>
               <button data-mode="now"><ha-icon icon="mdi:flash"></ha-icon>Nu</button>
             </div>
           </div>
-          <div class="carimg"><img id="carimg" alt=""><div class="plug" id="plug"></div></div>
+          <div class="evccnote" id="evccnote" hidden>Voertuig <b>${_e(c.car_vehicle)}</b> niet gevonden. Installeer de <a href="${ERC_EVCC_LINK}" target="_blank" rel="noopener">evcc-integratie</a> (HACS) en kies het evcc-voertuig.</div>
+          <div class="carimg"><img id="carimg" alt=""><ha-icon class="carfb" icon="mdi:car-side"></ha-icon><div class="plug" id="plug"></div></div>
           <div class="tiles3">
             <div class="tile" data-more="car_soc"><small>Accu</small><b><ha-icon id="carbatt" icon="mdi:battery"></ha-icon><span id="csoc">–</span></b></div>
             <div class="tile" data-more="car_range"><small>Actieradius</small><b><ha-icon icon="mdi:road-variant"></ha-icon><span id="crange">–</span></b><small id="cfuel" class="sub"></small></div>
@@ -540,9 +555,21 @@ class EnergieRegieCard extends HTMLElement {
     this._set("#cenergy", se === null ? "–" : `${nl(se, 2)} kWh`);
     const sp = this._num(c.session_price);
     this._set("#cprice", sp === null ? "–" : `€ ${nl(sp, 2)}`);
+    const car = this._car();
+    const note = this._$("#evccnote");
+    if (note) note.hidden = !c.car_vehicle || !!this._st(c.car_vehicle);
+    this._set("#cmake", car.make);
+    this._set("#cmodel", car.model);
     const img = this._$("#carimg");
-    const src = c.car_image || this._st(c.car_image_entity)?.attributes?.entity_picture;
-    if (img && src && img.getAttribute("src") !== src) img.setAttribute("src", src);
+    if (img) {
+      if (!img._ercErr) {
+        img._ercErr = true;
+        img.addEventListener("error", () => img.parentElement?.classList.add("noimg"));
+        img.addEventListener("load", () => img.parentElement?.classList.remove("noimg"));
+      }
+      if (!car.img) { img.removeAttribute("src"); img.parentElement?.classList.add("noimg"); }
+      else if (img.getAttribute("src") !== car.img) img.setAttribute("src", car.img);
+    }
     const plug = this._$("#plug");
     if (plug) plug.className = `plug ${charging ? "charging" : connected ? "connected" : ""}`;
     const mode = this._st(c.evcc_mode)?.state;
@@ -581,6 +608,38 @@ class EnergieRegieCard extends HTMLElement {
     this._set("#ems", `EMS: ${ems ? ems.replace(/_/g, " ") : "–"}`);
     const modeNl = { off: "uit", smart: "slim", now: "direct", pv: "zon", minpv: "min+zon" }[mode] || mode || "–";
     this._set("#evccmode", `Laden: ${modeNl} (evcc)`);
+  }
+
+  // evcc-koppeling: met car_vehicle = select.<prefix>_vehicle_name vult de kaart alle laad-entiteiten
+  // van de evcc-integratie (marq24/ha-evcc) zelf in, tenzij je ze in de config zelf opgeeft.
+  _applyEvcc() {
+    const c = this._config, m = /^select\.(.+)_vehicle_name$/.exec(c.car_vehicle || "");
+    if (!m || !this._hass) return;
+    for (const [k, id] of Object.entries(ERC_EVCC_MAP)) {
+      if (this._user[k]) continue;
+      const e = id.replace("{p}", m[1]);
+      const v = this._hass.states[e] ? e : null;
+      if (c[k] !== v) c[k] = v;
+    }
+  }
+
+  // naam en foto van de auto: evcc-voertuig > car_name/car_model; foto: eigen pad > image-entiteit > automatisch
+  _car() {
+    const c = this._config;
+    const v = this._st(c.car_vehicle)?.attributes?.vehicle;
+    const title = String(v?.name || v?.originObject?.title || "").trim();
+    let make = c.car_name || "Auto", model = c.car_model || "";
+    if (title) { const w = title.split(/\s+/); make = w[0]; model = w.slice(1).join(" "); }
+    const own = c.car_image && !["auto", "none"].includes(c.car_image) ? c.car_image : null;
+    const ent = c.car_image !== "auto" ? this._st(c.car_image_entity)?.attributes?.entity_picture : null;
+    let img = own || ent || null;
+    if (!img && c.car_image !== "none" && make && make !== "Auto" && model) {
+      const q = new URLSearchParams({ customer: "img", make: make.toLowerCase(),
+        modelFamily: model.split(/\s+/)[0].toLowerCase(), zoomType: "fullscreen", angle: "23", width: "800" });
+      if (c.car_color) q.set("paintDescription", String(c.car_color).toLowerCase());
+      img = `https://cdn.imagin.studio/getImage?${q}`;
+    }
+    return { make, model, img };
   }
 
   _dayStart(offset = 0) {
@@ -1547,6 +1606,7 @@ small { color:var(--mut); font-size:12px; }
   background: radial-gradient(500px 260px at 50% 45%, color-mix(in srgb,var(--cyan) 18%,transparent), transparent 70%), var(--panel); }
 .carhead { display:flex; align-items:center; gap:8px; }
 .carname { font-size:18px; font-weight:800; text-transform:uppercase; letter-spacing:.5px; }
+.carname b { font-weight:800; }
 .carname span { color:var(--green); text-transform:none; }
 .modes { margin-left:auto; display:flex; gap:6px; }
 .modes button { all:unset; cursor:pointer; display:flex; align-items:center; gap:4px; padding:6px 10px; border-radius:12px; font-size:13px; font-weight:600;
@@ -1556,6 +1616,12 @@ small { color:var(--mut); font-size:12px; }
 .carimg { position:relative; flex:1; min-height:150px; display:grid; place-items:center; }
 .carimg img { max-width:92%; max-height:190px; object-fit:contain; filter: drop-shadow(0 14px 18px color-mix(in srgb,var(--shade) 55%,transparent)); }
 .plug { position:absolute; right:6px; top:8px; width:12px; height:12px; border-radius:50%; background:var(--dim); }
+.evccnote { font-size:12px; color:var(--mut); background:color-mix(in srgb,var(--orange) 12%,transparent); border:1px solid color-mix(in srgb,var(--orange) 40%,transparent); border-radius:10px; padding:6px 10px; }
+.evccnote a { color:var(--cyan); }
+.evccnote[hidden] { display:none; }
+.carimg .carfb { display:none; --mdc-icon-size:110px; color:color-mix(in srgb,var(--ink) 18%,transparent); }
+.carimg.noimg img { display:none; }
+.carimg.noimg .carfb { display:block; }
 .plug.connected { background:var(--cyan); box-shadow:0 0 10px var(--cyan); }
 .plug.charging { background:var(--green); box-shadow:0 0 12px var(--green); animation:pulse 1.4s infinite; }
 .tiles3 { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
@@ -1784,12 +1850,23 @@ const ERC_SECTIONS = {
   gas: ["Gasverbruik", false],
 };
 
+const ERC_CAR_FIELDS = [
+  ["car_vehicle", "evcc-voertuig", ""],
+  ["car_name", "Merk", "bv. Ford"],
+  ["car_model", "Model", "bv. Kuga PHEV"],
+  ["car_color", "Kleur", "bv. blue"],
+  ["car_image", "Foto", "leeg = automatisch, of /local/auto.png, of none"],
+];
+const ercEsc = (t) => String(t ?? "").replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+
 class ERCEditor extends HTMLElement {
   setConfig(config) { this._c = { ...config }; this._render(); }
-  set hass(h) { this._hass = h; }
+  set hass(h) { this._hass = h; this.querySelectorAll("ha-entity-picker").forEach((p) => { p.hass = h; }); }
   _emit(sections) { this._patch({ sections }); }
-  _patch(obj) {
-    this._c = { ...this._c, ...obj };
+  _patch(p) {
+    const c = { ...this._c };
+    for (const [k, v] of Object.entries(p)) { if (v === "" || v == null) delete c[k]; else c[k] = v; }
+    this._c = c;
     this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: this._c }, bubbles: true, composed: true }));
     this._render();
   }
@@ -1812,6 +1889,9 @@ class ERCEditor extends HTMLElement {
         border-radius: 8px; width: 32px; height: 28px; cursor: pointer; margin-left: 4px; }
       .erc-ed button:disabled { opacity: .3; cursor: default; }
       .erc-ed small { color: var(--secondary-text-color); }
+      .erc-ed .car { display: grid; gap: 6px; }
+      .erc-ed .f { display: grid; grid-template-columns: 120px 1fr; align-items: center; cursor: default; }
+      .erc-ed .f input { padding: 6px 8px; border: 1px solid var(--divider-color); border-radius: 8px; background: var(--card-background-color); color: var(--primary-text-color); }
       .erc-ed select { padding: 4px 6px; border-radius: 8px; border: 1px solid var(--divider-color);
         background: var(--card-background-color); color: var(--primary-text-color); font-size: 14px; max-width: 60%; }
       .erc-ed h4 { margin: 14px 0 6px; font-size: 14px; }
@@ -1828,8 +1908,27 @@ class ERCEditor extends HTMLElement {
         <label><input type="checkbox" data-k="${k}" ${cur.includes(k) ? "checked" : ""}> ${ERC_SECTIONS[k][0]} ${ERC_SECTIONS[k][1] ? "<small>(breed)</small>" : ""}</label>
         <span><button data-up="${i}" ${i === 0 ? "disabled" : ""}>▲</button><button data-down="${i}" ${i === order.length - 1 ? "disabled" : ""}>▼</button></span>
       </div>`).join("")}
-      <p>Entiteiten pas je aan in de code-editor (YAML); zonder instellingen gebruikt de kaart de standaardwaarden.</p>
+      <h4>Auto</h4>
+      <div class="car">
+        ${ERC_CAR_FIELDS.map(([k, l, ph]) => `<div class="f"><span>${l}</span>${k === "car_vehicle" ? `<span class="pick" data-pick="${k}"></span>` : `<input data-f="${k}" placeholder="${ph}" value="${ercEsc(this._c?.[k] ?? "")}">`}</div>`).join("")}
+      </div>
+      <p><small><b>Koppeling met evcc:</b> kies het evcc-voertuig (<code>select.evcc_…_vehicle_name</code>). De kaart neemt dan merk, model, accu, actieradius, laadvermogen, aangesloten/laden, laadplan, sessie en laadmodus zelf over van dat laadpunt. Nodig: een draaiende <a href="https://evcc.io" target="_blank" rel="noopener">evcc</a> en de <a href="${ERC_EVCC_LINK}" target="_blank" rel="noopener">evcc-integratie (HACS: marq24/ha-evcc)</a>. Wat je zelf in YAML invult gaat altijd voor. Zonder eigen foto of image-entiteit zoekt de kaart een foto op merk, model en kleur (imagin.studio). <code>none</code> = geen foto.</small></p>
+      <p>Overige entiteiten pas je aan in de code-editor (YAML); zonder instellingen gebruikt de kaart de standaardwaarden.</p>
     </div>`;
+    this.querySelectorAll("input[data-f]").forEach((el) => el.addEventListener("change", () => this._patch({ [el.dataset.f]: el.value.trim() })));
+    this.querySelectorAll("[data-pick]").forEach((slot) => {
+      const k = slot.dataset.pick;
+      if (customElements.get("ha-entity-picker")) {
+        const p = document.createElement("ha-entity-picker");
+        p.hass = this._hass; p.value = this._c?.[k] || ""; p.includeDomains = ["select"]; p.entityFilter = (st) => st.entity_id.endsWith("_vehicle_name"); p.allowCustomEntity = true;
+        p.addEventListener("value-changed", (ev) => this._patch({ [k]: ev.detail?.value || "" }));
+        slot.appendChild(p);
+      } else {
+        const i = document.createElement("input"); i.placeholder = "select.evcc_wallbox_vehicle_name"; i.value = this._c?.[k] || "";
+        i.addEventListener("change", () => this._patch({ [k]: i.value.trim() }));
+        slot.appendChild(i);
+      }
+    });
     this.querySelectorAll("select[data-opt]").forEach((el) => el.addEventListener("change", () => this._patch({ [el.dataset.opt]: el.value })));
     const read = (o) => o.filter((k) => this.querySelector(`input[data-k="${k}"]`)?.checked);
     this.querySelectorAll("input[data-k]").forEach((el) => el.addEventListener("change", () => this._emit(read(order))));
