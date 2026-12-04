@@ -32,7 +32,7 @@ Een energiedashboard voor Home Assistant in één kaart, gebouwd voor een wandta
 
 ### Handmatig
 1. Kopieer `dist/energie-regie-card.js` naar `/config/www/energie-regie/`.
-2. Voeg een resource toe: **Instellingen → Dashboards → ⋮ → Resources** → `/local/energie-regie/energie-regie-card.js?v=0.9.0`, type **JavaScript module**.
+2. Voeg een resource toe: **Instellingen → Dashboards → ⋮ → Resources** → `/local/energie-regie/energie-regie-card.js?v=0.10.0`, type **JavaScript module**.
 
 ## Gebruik
 
@@ -91,6 +91,30 @@ price: sensor.electricity_price
 | `battery_name` | Titel van de accu-popup (`Thuisaccu`) |
 | `irradiance_source` | Onderschrift bij de instralingstegel, bv. `Buienradar` |
 
+### Kleuren
+| Optie | Betekenis |
+|---|---|
+| `theme` | Kleurset: `regie` (standaard, donkerblauw), `nacht` (zwart, gedimd), `grafiet` (neutraal donker), `licht` of `ha` (volgt je Home Assistant-thema). Of automatisch: `auto` (volgt licht/donker van HA) of `zon` (dag/nacht via `sun.sun`). Een entiteit mag ook: een `input_select` met een setnaam als status, of een `input_boolean` (aan = nacht, uit = dag) |
+| `theme_day`, `theme_night` | Welke set overdag en 's nachts bij `auto`, `zon` of een aan/uit-entiteit (`licht` en `nacht`) |
+| `colors` | Losse kleuren overschrijven. Geldt voor alle sets, of alleen voor één set als je hem onder de setnaam zet |
+
+Alle kleuren in kaart, grafieken en popups komen uit dezelfde set, zodat alles bij elkaar past. Te overschrijven namen:
+`bg1`, `bg2`, `glow`, `panel`, `surface`, `deep`, `line`, `txt`, `mut`, `dim`, `green`, `yellow`, `red`, `cyan`, `orange`,
+`purple`, `teal`, `blue`, `slate`, `home`, `batt`, `gas`, `gas2`, `water`, `water2`.
+
+```yaml
+theme: zon            # overdag licht, na zonsondergang nacht
+theme_day: licht
+theme_night: nacht
+colors:
+  green: "#00c853"    # in alle sets
+  nacht:
+    txt: "#b0b8c4"    # alleen in de nachtset nog iets zachter
+```
+
+Voor een wandtablet kun je ook een automatisering laten schakelen, bijvoorbeeld een `input_select.energie_thema`
+met de opties `licht`, `nacht`, `grafiet` en `theme: input_select.energie_thema` in de kaart.
+
 ### Energiestromen (vermogen in kW)
 | Optie | Betekenis |
 |---|---|
@@ -102,7 +126,24 @@ price: sensor.electricity_price
 | `ems_mode` | Modus van de energiebeheerder (alleen weergave) |
 
 ### Auto en laden
-`car_name`, `car_model`, `car_image_entity` (een `image.*`-entiteit) of `car_image` (eigen pad, bv. `/local/auto.png`), `car_soc`, `car_range`, `car_fuel_range`, `charge_power` (kW), `charging`, `connected`, `plan_end`, `plan_time`, `session_energy`, `session_price`, `evcc_mode` (`select.*` met opties `off`/`smart`/`now`).
+`car_name` (merk), `car_model`, `car_vehicle`, `car_color`, `car_image_entity` (een `image.*`-entiteit) of `car_image`, `car_soc`, `car_range`, `car_fuel_range`, `charge_power` (kW), `charging`, `connected`, `plan_end`, `plan_time`, `session_energy`, `session_price`, `evcc_mode` (`select.*` met opties `off`/`smart`/`now`).
+
+**Koppeling met evcc (aanbevolen)**
+
+Vereist: een draaiende [evcc](https://evcc.io) en de **evcc-integratie voor Home Assistant** ([marq24/ha-evcc](https://github.com/marq24/ha-evcc), te installeren via HACS/Marketplace). Kies daarna alleen het voertuig:
+
+```yaml
+type: custom:energie-regie-card
+car_vehicle: select.evcc_wallbox_vehicle_name
+```
+
+De kaart leidt uit die naam het laadpunt af (`evcc_wallbox`) en vult zelf in: `car_soc`, `car_range`, `charge_power`, `charging`, `connected`, `plan_end`, `plan_time`, `session_energy`, `session_price` en `evcc_mode` (bv. `sensor.evcc_wallbox_vehicle_soc`, `select.evcc_wallbox_mode`). Alleen entiteiten die bestaan worden gebruikt. Wat je zelf invult gaat altijd voor, handig voor bv. een betere actieradius uit de auto-integratie of `car_fuel_range` (benzine, niet in evcc). Bestaat het gekozen voertuig niet, dan toont het autoblok een melding met een link naar de integratie.
+
+**Welke auto en welke foto**
+- `car_vehicle`: de evcc-voertuigkeuze, bv. `select.evcc_wallbox_vehicle_name`. Is die ingevuld, dan volgen merk en model de auto die evcc aan de lader ziet (titel "Ford Kuga" → **FORD** Kuga). Anders gelden `car_name` en `car_model`.
+- Foto, in deze volgorde: `car_image` (eigen pad of URL, bv. `/local/auto.png`) → `car_image_entity` → automatisch.
+- Automatisch: zonder eigen foto zoekt de kaart een foto op merk + eerste woord van het model bij imagin.studio, eventueel in kleur `car_color` (Engelse kleurnaam, bv. `blue`, `white`, `grey`). Je browser haalt die foto daar op; alleen merk, model en kleur gaan mee. `car_image: none` zet dit uit, `car_image: auto` gebruikt de automatische foto ook als er een `car_image_entity` is. Geen foto gevonden → een auto-icoon.
+- Deze velden staan ook in de visuele editor onder **Auto**.
 
 ### Prijzen en zon
 | Optie | Betekenis |
