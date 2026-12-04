@@ -44,6 +44,26 @@ for (const [name, cfg] of [["leeg", {}], ["voorbeeld", example], ["auto-evcc", a
     console.log(`ok   ${name}`);
   } catch (e) { fail++; console.log(`FOUT ${name}: ${e.message}`); }
 }
+// kleurthema's: vaste sets, dag/nacht via zon, entiteit en eigen kleuren
+const sunHass = (st) => ({ ...hass, states: { ...states, "sun.sun": { state: st, attributes: {} }, "input_select.thema": { state: "grafiet", attributes: {} } } });
+for (const [cfg, h, want] of [
+  [{ theme: "licht" }, hass, "licht"], [{ theme: "onzin" }, hass, "regie"],
+  [{ theme: "zon" }, sunHass("below_horizon"), "nacht"], [{ theme: "zon", theme_day: "ha" }, sunHass("above_horizon"), "ha"],
+  [{ theme: "auto" }, { ...hass, themes: { darkMode: true } }, "nacht"], [{ theme: "input_select.thema" }, sunHass("x"), "grafiet"],
+  [{ theme: "licht", colors: { green: "#00c853", licht: { bg1: "#fff" }, bad: "x;y" } }, hass, "licht"],
+]) {
+  const el = document.createElement("energie-regie-card"); document.body.appendChild(el);
+  try { el.setConfig(cfg); el.hass = h; await wait(50);
+    const got = el.getAttribute("data-theme");
+    if (got !== want) throw new Error(`thema ${got}, verwacht ${want}`);
+    if (cfg.colors && (el.style.getPropertyValue("--green") !== "#00c853" || el.style.getPropertyValue("--bg1") !== "#fff" || el.style.getPropertyValue("--bad")))
+      throw new Error("eigen kleuren niet goed toegepast");
+    console.log(`ok   thema ${JSON.stringify(cfg.theme)} → ${got}`);
+  } catch (e) { fail++; console.log(`FOUT thema ${JSON.stringify(cfg)}: ${e.message}`); }
+}
+const ed = document.createElement("energie-regie-card-editor"); document.body.appendChild(ed);
+try { ed.setConfig({ theme: "zon" }); if (!ed.querySelector('select[data-opt="theme_night"]')) throw new Error("geen dag/nacht-keuze");
+  console.log("ok   editor"); } catch (e) { fail++; console.log(`FOUT editor: ${e.message}`); }
 for (const k of ["header", "flow", "car", "solar", "prices", "usage", "water", "gas"]) {
   const el = document.createElement(`energie-regie-${k}-card`); document.body.appendChild(el);
   try { el.setConfig({}); el.hass = hass; await wait(50); console.log(`ok   ${k}-card`); }

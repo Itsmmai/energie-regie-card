@@ -8,6 +8,10 @@ const ERC_VERSION = "0.10.0";
 const ERC_DEFAULTS = {
   sections: ["header", "flow", "car", "solar", "prices", "usage", "water", "gas"],
   show_footer: true,
+  // kleuren: vaste set (regie, nacht, grafiet, licht, ha), "auto" (volgt HA licht/donker),
+  // "zon" (dag/nacht via sun.sun) of een entiteit (input_select met setnaam, of aan/uit = nacht/dag)
+  theme: "regie", theme_day: "licht", theme_night: "nacht",
+  colors: {},                    // eigen kleuren, bv. { green: "#00c853" } of per set { licht: { green: ... } }
   title: "Energie",
   title_accent: "Regie",
   subtitle: "Slimme energie, optimaal in balans",
@@ -53,6 +57,18 @@ const ERC_EVCC_MAP = {
 };
 const ERC_EVCC_LINK = "https://github.com/marq24/ha-evcc";
 
+const ERC_THEMES = {
+  regie: "Regie (donkerblauw)",
+  nacht: "Nacht (zwart, gedimd)",
+  grafiet: "Grafiet (neutraal donker)",
+  licht: "Licht",
+  ha: "Volg Home Assistant-thema",
+};
+const ERC_THEME_MODES = {
+  auto: "Automatisch: licht/donker van Home Assistant",
+  zon: "Automatisch: dag/nacht volgens de zon",
+};
+
 const WEATHER_ICONS = {
   "clear-night": "mdi:weather-night", cloudy: "mdi:weather-cloudy", exceptional: "mdi:alert-circle-outline",
   fog: "mdi:weather-fog", hail: "mdi:weather-hail", lightning: "mdi:weather-lightning",
@@ -78,6 +94,8 @@ class EnergieRegieCard extends HTMLElement {
     this._built = false;
     this._priceKey = this._solarKey = this._gasKey = this._waterKey = this._skKey = null;
     this._useT = 0;
+    this._colKey = null;
+    this._applyTheme();
     if (this._hass) { this._build(); this._update(); }
     this._forecast = null;
     this._events = null;
@@ -91,6 +109,7 @@ class EnergieRegieCard extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
     this._applyEvcc();
+    this._applyTheme();
     if (!this._built) this._build();
     if (!this._weatherSub && this._wid()) this._subscribeWeather();
     const now = Date.now();
@@ -120,6 +139,40 @@ class EnergieRegieCard extends HTMLElement {
   disconnectedCallback() {
     clearInterval(this._clock);
     if (this._weatherSub) { this._weatherSub.then((u) => u && u()).catch(() => {}); this._weatherSub = null; }
+  }
+
+  // ---------- kleurthema ----------
+  _themeName() {
+    const c = this._config || {};
+    let t = String(c.theme || "regie").trim().toLowerCase();
+    if (t.includes(".")) {
+      const st = String(this._st(t)?.state ?? "").trim().toLowerCase();
+      t = st === "on" ? "_nacht" : st === "off" ? "_dag" : st;
+    }
+    if (t === "auto") t = this._hass?.themes?.darkMode ? "_nacht" : "_dag";
+    else if (t === "zon") t = this._st("sun.sun")?.state === "below_horizon" ? "_nacht" : "_dag";
+    if (t === "_nacht") t = String(c.theme_night || "nacht").toLowerCase();
+    else if (t === "_dag") t = String(c.theme_day || "licht").toLowerCase();
+    return t in ERC_THEMES ? t : "regie";
+  }
+
+  _applyTheme() {
+    const t = this._themeName();
+    if (this.getAttribute("data-theme") !== t) this.setAttribute("data-theme", t);
+    const col = this._config?.colors && typeof this._config.colors === "object" ? this._config.colors : {};
+    const key = `${t}|${JSON.stringify(col)}`;
+    if (key === this._colKey || !this.style) return;
+    this._colKey = key;
+    (this._colSet || []).forEach((k) => this.style.removeProperty(k));
+    this._colSet = [];
+    const put = (obj) => Object.entries(obj || {}).forEach(([k, v]) => {
+      if (v === null || typeof v === "object" || !/^[a-z0-9_-]+$/i.test(k) || /[;{}<>]/.test(String(v))) return;
+      const prop = `--${k.toLowerCase().replace(/_/g, "-")}`;
+      this.style.setProperty(prop, String(v));
+      this._colSet.push(prop);
+    });
+    put(col);                                         // voor alle sets
+    if (col[t] && typeof col[t] === "object") put(col[t]); // alleen voor de actieve set
   }
 
   // ---------- helpers ----------
@@ -381,7 +434,7 @@ class EnergieRegieCard extends HTMLElement {
               <h3>Afgelopen 24 uur</h3>
               <div class="chart a24" id="a24"></div>
               <div class="axis" id="a24axis"></div>
-              <div class="legend"><span><i class="c-sun"></i>Zon</span><span><i style="background:#b388ff"></i>Thuis</span><span><i style="background:#26c6da"></i>Accu (+ laden)</span><span><i class="c-act"></i>Laadstand %</span></div>
+              <div class="legend"><span><i class="c-sun"></i>Zon</span><span><i style="background:var(--home)"></i>Thuis</span><span><i style="background:var(--batt)"></i>Accu (+ laden)</span><span><i class="c-act"></i>Laadstand %</span></div>
               <div class="chips" id="ahealth"></div>
             </div>
           </div>
@@ -828,8 +881,8 @@ class EnergieRegieCard extends HTMLElement {
       ? `<div class="nodata">Geen zon verwacht</div>`
       : `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
           <defs>
-            <linearGradient id="sg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7d23e" stop-opacity=".55"/><stop offset="1" stop-color="#f7d23e" stop-opacity=".04"/></linearGradient>
-            <linearGradient id="ag" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ee06b" stop-opacity=".45"/><stop offset="1" stop-color="#5ee06b" stop-opacity=".03"/></linearGradient>
+            <linearGradient id="sg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--yellow);stop-opacity:.55"/><stop offset="1" style="stop-color:var(--yellow);stop-opacity:.04"/></linearGradient>
+            <linearGradient id="ag" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--green);stop-opacity:.45"/><stop offset="1" style="stop-color:var(--green);stop-opacity:.03"/></linearGradient>
           </defs>
           ${grid}
           <path d="${area(f)}" fill="url(#sg)"/><path d="${line(f)}" class="ln-f" vector-effect="non-scaling-stroke"/>
@@ -946,8 +999,8 @@ class EnergieRegieCard extends HTMLElement {
       : "";
     this._$("#gaschart").innerHTML =
       `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
-        <defs><linearGradient id="gg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb347"/><stop offset="1" stop-color="#ff7a2f" stop-opacity=".55"/></linearGradient>
-        <pattern id="gp" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#ffb347" opacity=".55"/><rect width="3" height="8" fill="#ffd27a"/></pattern></defs>
+        <defs><linearGradient id="gg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--gas)"/><stop offset="1" style="stop-color:var(--gas2);stop-opacity:.55"/></linearGradient>
+        <pattern id="gp" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" style="fill:var(--gas)" opacity=".55"/><rect width="3" height="8" style="fill:color-mix(in srgb,var(--gas) 55%,#fff)"/></pattern></defs>
         ${grid}${bars}${line}</svg>
       <div class="vls">${labels}${dots}</div>
       ${N > 14 ? `<span class="ymax">${nl(maxM3 / 1.12, 1)} m³</span>` : ""}` +
@@ -1069,7 +1122,7 @@ class EnergieRegieCard extends HTMLElement {
     const active = top.filter((d) => d.w >= 1).sort((p, q) => q.w - p.w);
     const shown = active.slice(0, c.consumers_max || 8);
     const others = top.filter((d) => !shown.includes(d)).reduce((a, d) => a + Math.max(0, d.w), 0);
-    const COLORS = ["#ff9f40", "#5ee06b", "#46c8f5", "#f7d23e", "#d7a6ff", "#ff5a4f", "#43d6a6", "#7f95bf"];
+    const COLORS = ["orange", "green", "cyan", "yellow", "purple", "red", "teal", "slate"].map((k) => `var(--${k})`);
     const fmtW = (w) => (w >= 1000 ? `${nl(w / 1000, 2)} kW` : `${nl(w)} W`);
     const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
 
@@ -1080,7 +1133,7 @@ class EnergieRegieCard extends HTMLElement {
     const total = Math.max(loadW || 0, measured, 1);
     this._$("#ustack").innerHTML =
       shown.map((d, i) => `<i style="width:${((d.w / total) * 100).toFixed(2)}%;background:${COLORS[i % COLORS.length]}"></i>`).join("") +
-      (others > 0 ? `<i style="width:${((others / total) * 100).toFixed(2)}%;background:#55657d"></i>` : "") +
+      (others > 0 ? `<i style="width:${((others / total) * 100).toFixed(2)}%;background:var(--dim)"></i>` : "") +
       (rest ? `<i class="rest" style="width:${((rest / total) * 100).toFixed(2)}%"></i>` : "");
 
     const max = Math.max(1, ...shown.map((d) => d.w));
@@ -1160,8 +1213,8 @@ class EnergieRegieCard extends HTMLElement {
       : "";
     this._$("#waterchart").innerHTML =
       `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
-        <defs><linearGradient id="wg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ec8ff"/><stop offset="1" stop-color="#2f6fff" stop-opacity=".55"/></linearGradient>
-        <pattern id="wp" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#5ec8ff" opacity=".5"/><rect width="3" height="8" fill="#a6e1ff"/></pattern></defs>
+        <defs><linearGradient id="wg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--water)"/><stop offset="1" style="stop-color:var(--water2);stop-opacity:.55"/></linearGradient>
+        <pattern id="wp" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" style="fill:var(--water)" opacity=".5"/><rect width="3" height="8" style="fill:color-mix(in srgb,var(--water) 55%,#fff)"/></pattern></defs>
         ${grid}${bars}</svg><div class="vls">${labels}</div>${N > 14 ? `<span class="ymax">${nl(maxL / 1.12)} L</span>` : ""}`;
     const ax = this._$("#wateraxis");
     ax.style.cssText = `display:grid;grid-template-columns:repeat(${N <= 14 ? N : Math.ceil(N / 5)},1fr);text-align:center;`;
@@ -1212,14 +1265,14 @@ class EnergieRegieCard extends HTMLElement {
     else { const a = Math.min(frac, zero), b = Math.max(frac, zero); dash = arc * (b - a); off = -arc * a; }
     const zeroTick = zero === null ? "" : (() => {
       const ang = (135 + 270 * zero) * Math.PI / 180;
-      return `<line x1="${50 + 33 * Math.cos(ang)}" y1="${50 + 33 * Math.sin(ang)}" x2="${50 + 47 * Math.cos(ang)}" y2="${50 + 47 * Math.sin(ang)}" stroke="rgba(255,255,255,.5)" stroke-width="1.5"/>`;
+      return `<line x1="${50 + 33 * Math.cos(ang)}" y1="${50 + 33 * Math.sin(ang)}" x2="${50 + 47 * Math.cos(ang)}" y2="${50 + 47 * Math.sin(ang)}" style="stroke:color-mix(in srgb,var(--ink) 50%,transparent)" stroke-width="1.5"/>`;
     })();
     return `<svg viewBox="0 0 100 100">
-      <circle cx="50" cy="50" r="${r}" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="9" stroke-linecap="round"
+      <circle cx="50" cy="50" r="${r}" fill="none" style="stroke:color-mix(in srgb,var(--ink) 8%,transparent)" stroke-width="9" stroke-linecap="round"
         stroke-dasharray="${arc.toFixed(1)} ${C.toFixed(1)}" transform="rotate(135 50 50)"/>
-      <circle cx="50" cy="50" r="${r}" fill="none" stroke="${color}" stroke-width="9" stroke-linecap="round"
+      <circle cx="50" cy="50" r="${r}" fill="none" stroke-width="9" stroke-linecap="round"
         stroke-dasharray="${Math.max(0.01, dash).toFixed(1)} ${C.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}" transform="rotate(135 50 50)"
-        style="filter:drop-shadow(0 0 4px ${color})"/>${zeroTick}</svg>`;
+        style="stroke:${color};filter:drop-shadow(0 0 4px ${color})"/>${zeroTick}</svg>`;
   }
 
   _periodRange(per, off) {
@@ -1262,8 +1315,8 @@ class EnergieRegieCard extends HTMLElement {
 
   _drawSankey(v) {
     const fmt = (x) => `${nl(x, x >= 100 ? 0 : x >= 10 ? 1 : 2)} kWh`;
-    const srcs = [{ k: "Zon", v: v.pv, c: "#ebd06f" }, { k: "Accu", v: v.bout, c: "#78d6c6" }, { k: "Net", v: v.gin, c: "#8b95e6" }].filter((x) => x.v > 0.005);
-    const tgts = [{ k: "Accu", v: v.bin, c: "#78d6c6" }, { k: "Huis", v: v.load, c: "#c39be6" }, { k: "Teruglevering", v: v.gout, c: "#9fb0c8" }].filter((x) => x.v > 0.005);
+    const srcs = [{ k: "Zon", v: v.pv, c: "var(--sk-sun)" }, { k: "Accu", v: v.bout, c: "var(--sk-batt)" }, { k: "Net", v: v.gin, c: "var(--sk-grid)" }].filter((x) => x.v > 0.005);
+    const tgts = [{ k: "Accu", v: v.bin, c: "var(--sk-batt)" }, { k: "Huis", v: v.load, c: "var(--sk-home)" }, { k: "Teruglevering", v: v.gout, c: "var(--sk-out)" }].filter((x) => x.v > 0.005);
     if (!srcs.length || !tgts.length) return `<div class="nodata">Geen data voor deze periode</div>`;
     // toewijzing: zon → huis, accu, net · accu → huis, net · net → huis, accu
     const rem = {}; tgts.forEach((t) => { rem[t.k] = t.v; });
@@ -1314,10 +1367,10 @@ class EnergieRegieCard extends HTMLElement {
       const y0 = f.s.y + f.s.oy, y1 = y0 + hs; f.s.oy += hs;
       const z0 = f.t.y + f.t.oy, z1 = z0 + ht; f.t.oy += ht;
       const gid = `sk${i}`;
-      paths += `<defs><linearGradient id="${gid}" x1="0" x2="1"><stop offset="0" stop-color="${f.s.c}" stop-opacity=".55"/><stop offset="1" stop-color="${f.t.c}" stop-opacity=".55"/></linearGradient></defs>
+      paths += `<defs><linearGradient id="${gid}" x1="0" x2="1"><stop offset="0" style="stop-color:${f.s.c};stop-opacity:.55"/><stop offset="1" style="stop-color:${f.t.c};stop-opacity:.55"/></linearGradient></defs>
         <path d="M${X1} ${y0} C${MX} ${y0},${MX} ${z0},${X2} ${z0} L${X2} ${z1} C${MX} ${z1},${MX} ${y1},${X1} ${y1} Z" fill="url(#${gid})"/>`;
       const cy0 = (y0 + y1) / 2, cz0 = (z0 + z1) / 2;
-      dots += `<circle r="4" fill="${f.s.c}" opacity=".9"><animateMotion dur="${(3 + i * 0.4).toFixed(1)}s" repeatCount="indefinite" path="M${X1} ${cy0} C${MX} ${cy0},${MX} ${cz0},${X2} ${cz0}"/></circle>`;
+      dots += `<circle r="4" style="fill:${f.s.c}" opacity=".9"><animateMotion dur="${(3 + i * 0.4).toFixed(1)}s" repeatCount="indefinite" path="M${X1} ${cy0} C${MX} ${cy0},${MX} ${cz0},${X2} ${cz0}"/></circle>`;
     });
     const node = (x, side) => `<div class="snode ${side}" style="top:${x.y.toFixed(1)}px;height:${x.h.toFixed(1)}px;background:${x.c}">
         <span class="spill">${x.k}</span><b>${fmt(x.v)}</b>${x.h > 84 ? `<small>${nl(x.pct)}%</small>` : ""}</div>`;
@@ -1338,15 +1391,15 @@ class EnergieRegieCard extends HTMLElement {
     const d = (id) => { const v = this._num(id); return v === null ? "–" : `${nl(v, 1)} kWh`; };
     const ems = this._st(c.ems_mode)?.state, run = this._st(c.running_state)?.state;
     this._set("#aems", [ems ? `EMS: ${ems.replace(/_/g, " ")}` : "", run ? run.replace(/_/g, " ") : ""].filter(Boolean).join(" · "));
-    const socCol = soc === null ? "#55657d" : soc < 20 ? "#ff5a4f" : soc < 50 ? "#ff9f40" : "#5ee06b";
-    const gridCol = grid !== null && grid < 0 ? "#5ee06b" : (grid || 0) > 5 ? "#ff5a4f" : "#ff9f40";
+    const socCol = soc === null ? "var(--dim)" : soc < 20 ? "var(--red)" : soc < 50 ? "var(--orange)" : "var(--green)";
+    const gridCol = grid !== null && grid < 0 ? "var(--green)" : (grid || 0) > 5 ? "var(--red)" : "var(--orange)";
     const G = (id, svg, val, unit, label, sub, more) => {
       const el = this._$(id); if (!el) return;
       el.innerHTML = `<div class="gsvg">${svg}<div class="gv"><b>${val}</b><small>${unit}</small></div></div><div class="gl">${label}</div><div class="gs">${sub}</div>`;
       el.dataset.more = more;
     };
-    G("#g-pv", this._gauge((pv || 0) / (c.pv_max || 5), "#f7d23e"), kw(pv), "kW", "Zon", `${d(c.pv_today)} vandaag`, "pv_power");
-    G("#g-load", this._gauge((load || 0) / (c.load_max || 10), (load || 0) > 7 ? "#ff5a4f" : (load || 0) > 4 ? "#ff9f40" : "#4fc3f7"), kw(load), "kW", "Thuis", `${d(c.load_today)} vandaag`, "load_power");
+    G("#g-pv", this._gauge((pv || 0) / (c.pv_max || 5), "var(--yellow)"), kw(pv), "kW", "Zon", `${d(c.pv_today)} vandaag`, "pv_power");
+    G("#g-load", this._gauge((load || 0) / (c.load_max || 10), (load || 0) > 7 ? "var(--red)" : (load || 0) > 4 ? "var(--orange)" : "var(--cyan)"), kw(load), "kW", "Thuis", `${d(c.load_today)} vandaag`, "load_power");
     G("#g-soc", this._gauge((soc || 0) / 100, socCol), soc === null ? "–" : nl(soc), "%", "Accu",
       batt === null || Math.abs(batt) < 0.02 ? "in rust" : `${batt > 0 ? "laden" : "ontladen"} ${kw(batt)} kW`, "battery_soc");
     const gmin = -(c.grid_export_max || 6), gmax = c.grid_max || 10;
@@ -1412,10 +1465,10 @@ class EnergieRegieCard extends HTMLElement {
       for (let hh = 0; hh <= 24; hh += 6) grid2 += `<line class="grid" x1="${(hh / 24) * W}" y1="0" x2="${(hh / 24) * W}" y2="${H}" vector-effect="non-scaling-stroke"/>`;
       this._$("#a24").innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${grid2}
         ${ymin < 0 ? `<line class="zero" x1="0" y1="${y(0)}" x2="${W}" y2="${y(0)}" vector-effect="non-scaling-stroke"/>` : ""}
-        <path d="${area(sPv)}" fill="rgba(247,210,62,.25)"/><path d="${line(sPv, y)}" fill="none" stroke="#f7d23e" stroke-width="2" vector-effect="non-scaling-stroke"/>
-        <path d="${line(sLoad, y)}" fill="none" stroke="#b388ff" stroke-width="2" vector-effect="non-scaling-stroke"/>
-        <path d="${line(sBatt, y)}" fill="none" stroke="#26c6da" stroke-width="2" vector-effect="non-scaling-stroke"/>
-        <path d="${line(sSoc, ys)}" fill="none" stroke="#5ee06b" stroke-width="1.5" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>
+        <path d="${area(sPv)}" style="fill:color-mix(in srgb,var(--yellow) 25%,transparent)"/><path d="${line(sPv, y)}" fill="none" style="stroke:var(--yellow)" stroke-width="2" vector-effect="non-scaling-stroke"/>
+        <path d="${line(sLoad, y)}" fill="none" style="stroke:var(--home)" stroke-width="2" vector-effect="non-scaling-stroke"/>
+        <path d="${line(sBatt, y)}" fill="none" style="stroke:var(--batt)" stroke-width="2" vector-effect="non-scaling-stroke"/>
+        <path d="${line(sSoc, ys)}" fill="none" style="stroke:var(--green)" stroke-width="1.5" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>
         </svg><span class="ymax">${nl(ymax / 1.1, 1)} kW</span><span class="ymax r soc">100%</span>`;
       this._$("#a24axis").innerHTML = [0, 6, 12, 18, 24].map((hh) => `<span>${hh === 24 ? "nu" : hhmm(new Date(t0 + hh * 3600000))}</span>`).join("");
     }
@@ -1454,16 +1507,56 @@ class EnergieRegieCard extends HTMLElement {
 }
 
 const ERC_STYLE = `
-:host { display:block; --bg1:#16233a; --bg2:#0e1726; --panel:rgba(40,58,88,.55); --line:rgba(140,175,230,.18);
-  --txt:#e8eef8; --mut:#9fb0c8; --green:#5ee06b; --yellow:#f7d23e; --red:#ff5a4f; --cyan:#46c8f5; --orange:#ff9f40; --purple:#d7a6ff;
+:host { display:block;
+  /* thema "regie" (standaard) — alle kleuren van de kaart komen uit deze variabelen */
+  --bg1:#16233a; --bg2:#0e1726; --glow:#24406b; --panel:rgba(40,58,88,.55); --surface:#142034; --deep:#0b1220;
+  --modal1:#1a2942; --modal2:#111b2d; --line:rgba(140,175,230,.18); --txt:#e8eef8; --mut:#9fb0c8; --dim:#55657d;
+  --ink:#ffffff; --shade:#000000; --strong:#ffffff; --on-accent:#1b2030; --sk-mix:#c9cfda;
+  --green:#5ee06b; --yellow:#f7d23e; --red:#ff5a4f; --cyan:#46c8f5; --orange:#ff9f40; --purple:#d7a6ff;
+  --teal:#43d6a6; --blue:#5aa9ff; --slate:#7f95bf; --home:#b388ff; --batt:#26c6da;
+  --gas:#ffb347; --gas2:#ff7a2f; --water:#5ec8ff; --water2:#2f6fff;
+  /* afgeleid, volgt automatisch het thema */
+  --sk-sun:color-mix(in srgb,var(--yellow) 70%,var(--sk-mix)); --sk-batt:color-mix(in srgb,var(--teal) 70%,var(--sk-mix));
+  --sk-grid:color-mix(in srgb,var(--blue) 60%,var(--sk-mix)); --sk-home:color-mix(in srgb,var(--purple) 70%,var(--sk-mix));
+  --sk-out:color-mix(in srgb,var(--slate) 55%,var(--sk-mix)); --blue-lbl:color-mix(in srgb,var(--blue) 70%,var(--txt));
   font-family: Inter, -apple-system, "SF Pro Text", "Segoe UI", Roboto, sans-serif; color:var(--txt); }
+:host([data-theme="nacht"]) {
+  --bg1:#07090d; --bg2:#000000; --glow:#0e1522; --panel:rgba(18,22,30,.85); --surface:#0e1219; --deep:#05070a;
+  --modal1:#0d1117; --modal2:#05070a; --line:rgba(255,255,255,.08); --txt:#c9d1dc; --mut:#7d8796; --dim:#3d4552;
+  --ink:#ffffff; --shade:#000000; --strong:#c9d1dc; --on-accent:#10141b; --sk-mix:#8a929e;
+  --green:#4cb85a; --yellow:#d9b53a; --red:#d9534a; --cyan:#3ea9cf; --orange:#d98a3a; --purple:#b393d9;
+  --teal:#3bb592; --blue:#4d8fd9; --slate:#6b7a96; --home:#9a7fd9; --batt:#2aa9b8;
+  --gas:#d99a45; --gas2:#c4692e; --water:#4ea9d9; --water2:#2c5fc9; }
+:host([data-theme="grafiet"]) {
+  --bg1:#24272c; --bg2:#17191d; --glow:#33373e; --panel:rgba(52,56,64,.6); --surface:#25282e; --deep:#121417;
+  --modal1:#2a2d33; --modal2:#1c1e22; --line:rgba(255,255,255,.1); --txt:#eceef1; --mut:#a2a8b3; --dim:#5d636d;
+  --sk-mix:#cfd2d8; }
+:host([data-theme="licht"]) {
+  --bg1:#f4f7fb; --bg2:#e3e9f2; --glow:#d6e4f7; --panel:rgba(255,255,255,.82); --surface:#eef2f8; --deep:#dfe6f0;
+  --modal1:#ffffff; --modal2:#eef2f8; --line:rgba(40,70,120,.16); --txt:#1b2536; --mut:#5b6b82; --dim:#a3b0c2;
+  --ink:#1b2536; --shade:#4a5a78; --strong:#1b2536; --on-accent:#1b2536; --sk-mix:#ffffff;
+  --green:#25a046; --yellow:#d9a400; --red:#e0433a; --cyan:#1b9fd6; --orange:#ec7a12; --purple:#9b5de5;
+  --teal:#13a884; --blue:#2f7fe0; --slate:#6c7fa3; --home:#8a5cf0; --batt:#0ea5b7;
+  --gas:#f08c1a; --gas2:#e0601a; --water:#2fa6e8; --water2:#2457d6; }
+:host([data-theme="ha"]) {
+  --bg1:var(--primary-background-color,#111); --bg2:var(--primary-background-color,#111); --glow:transparent;
+  --panel:var(--ha-card-background,var(--card-background-color,#1c1c1c)); --surface:var(--secondary-background-color,#202020);
+  --deep:var(--primary-background-color,#111); --modal1:var(--card-background-color,#1c1c1c); --modal2:var(--card-background-color,#1c1c1c);
+  --line:var(--divider-color,rgba(127,127,127,.2)); --txt:var(--primary-text-color,#e1e1e1); --mut:var(--secondary-text-color,#9b9b9b);
+  --dim:var(--disabled-text-color,#6f6f6f); --ink:var(--primary-text-color,#e1e1e1); --strong:var(--primary-text-color,#e1e1e1);
+  --sk-mix:#ffffff;
+  --green:var(--success-color,#43a047); --yellow:var(--amber-color,#ffc107); --red:var(--error-color,#db4437);
+  --cyan:var(--info-color,#039be5); --orange:var(--warning-color,#ffa600); --purple:var(--purple-color,#926bc7);
+  --teal:var(--teal-color,#009688); --blue:var(--primary-color,#03a9f4); --slate:var(--blue-grey-color,#607d8b);
+  --home:var(--purple-color,#926bc7); --batt:var(--energy-battery-out-color,#4db6ac);
+  --gas:var(--orange-color,#ff9800); --gas2:var(--deep-orange-color,#ff6f22); --water:var(--energy-water-color,#00bcd4); --water2:var(--blue-color,#2196f3); }
 * { box-sizing:border-box; }
 ha-icon { --mdc-icon-size:20px; }
-.wrap { min-height:100vh; padding:14px; background: radial-gradient(1200px 600px at 20% -10%, #24406b 0%, transparent 60%), linear-gradient(180deg,var(--bg1),var(--bg2));
+.wrap { transition:background .6s; min-height:100vh; padding:14px; background: radial-gradient(1200px 600px at 20% -10%, var(--glow) 0%, transparent 60%), linear-gradient(180deg,var(--bg1),var(--bg2));
   display:grid; gap:12px; grid-template-columns: 1fr 1fr;
   grid-template-areas: "head head" "flow car" "solar prices" "usage usage" "agenda lights" "foot foot"; }
 .panel { background:var(--panel); border:1px solid var(--line); border-radius:18px; padding:14px 16px;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 8px 24px rgba(0,0,0,.25); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); min-width:0; }
+  box-shadow: inset 0 1px 0 color-mix(in srgb,var(--ink) 6%,transparent), 0 8px 24px color-mix(in srgb,var(--shade) 25%,transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); min-width:0; }
 h2 { font-size:17px; font-weight:700; margin:0 0 10px; display:flex; align-items:center; gap:8px; }
 h2 ha-icon { color:var(--yellow); --mdc-icon-size:20px; }
 h2 em { margin-left:auto; font-style:normal; font-size:13px; font-weight:500; color:var(--mut); }
@@ -1472,14 +1565,14 @@ small { color:var(--mut); font-size:12px; }
 
 .head { grid-area:head; display:flex; align-items:center; gap:16px; }
 .brand { display:flex; align-items:center; gap:12px; }
-.logo { width:48px; height:48px; border-radius:14px; display:grid; place-items:center; background:linear-gradient(145deg,#2c4c2c,#1d3a24); border:1px solid rgba(94,224,107,.4); }
+.logo { width:48px; height:48px; border-radius:14px; display:grid; place-items:center; background:linear-gradient(145deg,color-mix(in srgb,var(--green) 22%,var(--bg1)),color-mix(in srgb,var(--green) 12%,var(--bg2))); border:1px solid color-mix(in srgb,var(--green) 40%,transparent); }
 .logo ha-icon { --mdc-icon-size:30px; color:var(--green); }
 .title { font-size:26px; font-weight:800; letter-spacing:-.5px; }
 .title span { color:var(--green); }
 .subtitle { font-size:13px; color:var(--mut); border-bottom:2px solid var(--green); display:inline-block; padding-bottom:2px; }
 .weather { margin-left:auto; display:flex; gap:18px; }
 .wd { display:flex; flex-direction:column; align-items:center; gap:1px; min-width:58px; }
-.wd ha-icon { color:#ffd65c; --mdc-icon-size:24px; }
+.wd ha-icon { color:var(--yellow); --mdc-icon-size:24px; }
 .wd b { font-size:13px; }
 .live { text-align:right; color:var(--green); font-weight:800; font-size:15px; }
 .live #clock { color:var(--txt); font-weight:600; font-size:13px; font-variant-numeric:tabular-nums; }
@@ -1489,14 +1582,14 @@ small { color:var(--mut); font-size:12px; }
 .flow { grid-area:flow; }
 .flowbox { position:relative; height:300px; }
 .flowsvg { position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
-.track { fill:none; stroke:rgba(255,255,255,.06); stroke-width:6; stroke-linecap:round; }
+.track { fill:none; stroke:color-mix(in srgb,var(--ink) 6%,transparent); stroke-width:6; stroke-linecap:round; }
 .fl { fill:none; stroke-width:6; stroke-linecap:round; stroke-dasharray:0 14; opacity:.12; }
 .fl.on { opacity:1; animation: dash 1.5s linear infinite; }
 .fl.rev { animation-direction: reverse; }
 @keyframes dash { to { stroke-dashoffset:-28; } }
 .fl.yellow { stroke:var(--yellow); } .fl.red { stroke:var(--red); } .fl.green { stroke:var(--green); } .fl.cyan { stroke:var(--cyan); }
 .node { position:absolute; left:0; width:38%; height:58px; transform:translateY(-50%); display:flex; align-items:center; gap:8px; padding:6px 12px;
-  border-radius:30px; background:rgba(25,38,60,.85); border:1px solid var(--line); box-shadow: 0 4px 12px rgba(0,0,0,.3); }
+  border-radius:30px; background:color-mix(in srgb,var(--surface) 85%,transparent); border:1px solid var(--line); box-shadow: 0 4px 12px color-mix(in srgb,var(--shade) 30%,transparent); }
 .node > div { display:flex; flex-direction:column; line-height:1.15; min-width:0; }
 .node small { font-size:10.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .node b { font-size:17px; white-space:nowrap; }
@@ -1505,39 +1598,39 @@ small { color:var(--mut); font-size:12px; }
 .n2 { top:62.3%; } .n2 ha-icon { color:var(--cyan); }
 .n3 { top:87.3%; } .n3 ha-icon { color:var(--green); }
 .house { position:absolute; right:0; top:50%; transform:translateY(-50%); width:16%; display:flex; flex-direction:column; align-items:center; color:var(--green); }
-.house ha-icon { --mdc-icon-size:44px; filter: drop-shadow(0 0 8px rgba(94,224,107,.6)); }
+.house ha-icon { --mdc-icon-size:44px; filter: drop-shadow(0 0 8px color-mix(in srgb,var(--green) 60%,transparent)); }
 .house span { font-weight:800; font-size:14px; }
 .house b { color:var(--txt); font-size:13px; white-space:nowrap; }
 
 .car { grid-area:car; display:flex; flex-direction:column; gap:10px;
-  background: radial-gradient(500px 260px at 50% 45%, rgba(70,200,245,.18), transparent 70%), var(--panel); }
+  background: radial-gradient(500px 260px at 50% 45%, color-mix(in srgb,var(--cyan) 18%,transparent), transparent 70%), var(--panel); }
 .carhead { display:flex; align-items:center; gap:8px; }
 .carname { font-size:18px; font-weight:800; text-transform:uppercase; letter-spacing:.5px; }
 .carname b { font-weight:800; }
 .carname span { color:var(--green); text-transform:none; }
 .modes { margin-left:auto; display:flex; gap:6px; }
 .modes button { all:unset; cursor:pointer; display:flex; align-items:center; gap:4px; padding:6px 10px; border-radius:12px; font-size:13px; font-weight:600;
-  background:rgba(255,255,255,.06); border:1px solid var(--line); color:var(--mut); }
+  background:color-mix(in srgb,var(--ink) 6%,transparent); border:1px solid var(--line); color:var(--mut); }
 .modes button ha-icon { --mdc-icon-size:16px; }
-.modes button.active { background:rgba(94,224,107,.2); border-color:rgba(94,224,107,.7); color:var(--green); box-shadow:0 0 12px rgba(94,224,107,.3); }
+.modes button.active { background:color-mix(in srgb,var(--green) 20%,transparent); border-color:color-mix(in srgb,var(--green) 70%,transparent); color:var(--green); box-shadow:0 0 12px color-mix(in srgb,var(--green) 30%,transparent); }
 .carimg { position:relative; flex:1; min-height:150px; display:grid; place-items:center; }
-.carimg img { max-width:92%; max-height:190px; object-fit:contain; filter: drop-shadow(0 14px 18px rgba(0,0,0,.55)); }
-.evccnote { font-size:12px; color:var(--mut); background:rgba(255,190,80,.12); border:1px solid rgba(255,190,80,.4); border-radius:10px; padding:6px 10px; }
+.carimg img { max-width:92%; max-height:190px; object-fit:contain; filter: drop-shadow(0 14px 18px color-mix(in srgb,var(--shade) 55%,transparent)); }
+.plug { position:absolute; right:6px; top:8px; width:12px; height:12px; border-radius:50%; background:var(--dim); }
+.evccnote { font-size:12px; color:var(--mut); background:color-mix(in srgb,var(--orange) 12%,transparent); border:1px solid color-mix(in srgb,var(--orange) 40%,transparent); border-radius:10px; padding:6px 10px; }
 .evccnote a { color:var(--cyan); }
 .evccnote[hidden] { display:none; }
-.carimg .carfb { display:none; --mdc-icon-size:110px; color:rgba(255,255,255,.18); }
+.carimg .carfb { display:none; --mdc-icon-size:110px; color:color-mix(in srgb,var(--ink) 18%,transparent); }
 .carimg.noimg img { display:none; }
 .carimg.noimg .carfb { display:block; }
-.plug { position:absolute; right:6px; top:8px; width:12px; height:12px; border-radius:50%; background:#55657d; }
 .plug.connected { background:var(--cyan); box-shadow:0 0 10px var(--cyan); }
 .plug.charging { background:var(--green); box-shadow:0 0 12px var(--green); animation:pulse 1.4s infinite; }
 .tiles3 { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
-.tile { background:rgba(20,32,52,.75); border:1px solid var(--line); border-radius:14px; padding:8px 10px; display:flex; flex-direction:column; align-items:center; }
+.tile { background:color-mix(in srgb,var(--surface) 75%,transparent); border:1px solid var(--line); border-radius:14px; padding:8px 10px; display:flex; flex-direction:column; align-items:center; }
 .tile small { text-transform:uppercase; font-weight:700; letter-spacing:.4px; font-size:11px; }
 .tile b { display:flex; align-items:center; gap:4px; font-size:19px; }
 .tile b ha-icon { color:var(--green); --mdc-icon-size:22px; }
 .sub { font-size:10.5px; text-transform:none !important; letter-spacing:0 !important; font-weight:500 !important; }
-.low { background:rgba(20,32,52,.5); border:1px solid var(--line); border-radius:14px; padding:6px 0; gap:0; }
+.low { background:color-mix(in srgb,var(--surface) 50%,transparent); border:1px solid var(--line); border-radius:14px; padding:6px 0; gap:0; }
 .low > div { display:flex; flex-direction:column; align-items:center; border-right:1px solid var(--line); }
 .low > div:last-child { border-right:0; }
 .low b { font-size:17px; }
@@ -1545,31 +1638,31 @@ small { color:var(--mut); font-size:12px; }
 .solar { grid-area:solar; } .prices { grid-area:prices; }
 .kv { display:flex; justify-content:space-between; font-size:13px; padding:4px 8px; border-bottom:1px solid var(--line); color:var(--mut); }
 .kv b { color:var(--txt); font-size:15px; }
-.chart { position:relative; height:120px; margin-top:10px; background:rgba(10,18,32,.45); border-radius:10px; padding:6px; }
+.chart { position:relative; height:120px; margin-top:10px; background:color-mix(in srgb,var(--deep) 45%,transparent); border-radius:10px; padding:6px; }
 .chart svg { width:100%; height:100%; display:block; }
 .peak { position:absolute; right:10px; top:6px; font-size:11px; color:var(--mut); }
-.base { stroke:rgba(255,255,255,.15); stroke-width:1; }
+.base { stroke:color-mix(in srgb,var(--ink) 15%,transparent); stroke-width:1; }
 .axis { display:flex; justify-content:space-between; font-size:12px; color:var(--mut); margin-top:4px; padding:0 4px; font-variant-numeric:tabular-nums; }
 .src { font-size:11px; color:var(--mut); margin-top:6px; }
 .bigprice { display:flex; align-items:baseline; gap:6px; }
 .bigprice b { font-size:26px; }
 .bigprice span { color:var(--mut); font-size:13px; }
 .bigprice small { margin-left:auto; }
-.b-norm { fill:#7f95bf; opacity:.75; } .b-sun { fill:var(--yellow); } .b-cheap { fill:#43d6a6; } .b-both { fill:var(--purple); } .b-now { fill:#fff; }
+.b-norm { fill:var(--slate); opacity:.75; } .b-sun { fill:var(--yellow); } .b-cheap { fill:var(--teal); } .b-both { fill:var(--purple); } .b-now { fill:var(--strong); }
 .legend { display:flex; gap:14px; font-size:12px; color:var(--mut); margin-top:8px; flex-wrap:wrap; }
 .legend i { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:5px; vertical-align:-1px; }
-.c-now { background:#fff; } .c-sun { background:var(--yellow); } .c-cheap { background:#43d6a6; } .c-both { background:var(--purple); }
+.c-now { background:var(--strong); } .c-sun { background:var(--yellow); } .c-cheap { background:var(--teal); } .c-both { background:var(--purple); }
 
 .usage { grid-area:usage; }
 .grid2 { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
-.ut { background:rgba(20,32,52,.7); border:1px solid var(--line); border-radius:14px; padding:10px 12px; display:flex; flex-direction:column; gap:2px; position:relative; overflow:hidden; }
+.ut { background:color-mix(in srgb,var(--surface) 70%,transparent); border:1px solid var(--line); border-radius:14px; padding:10px 12px; display:flex; flex-direction:column; gap:2px; position:relative; overflow:hidden; }
 .ut::after { content:""; position:absolute; left:12px; right:12px; bottom:6px; height:2px; border-radius:2px; background:currentColor; opacity:.35; }
 .ut small ha-icon { --mdc-icon-size:15px; vertical-align:-2px; margin-right:3px; }
 .ut b { font-size:24px; font-weight:800; }
 .green { color:var(--green); } .cyan { color:var(--cyan); } .orange { color:var(--orange); }
 
 .agenda { grid-area:agenda; } .lightsp { grid-area:lights; }
-.ev { display:flex; gap:12px; padding:8px 10px; margin-bottom:6px; border-radius:12px; background:rgba(20,32,52,.7); border:1px solid var(--line); border-left:3px solid var(--green); }
+.ev { display:flex; gap:12px; padding:8px 10px; margin-bottom:6px; border-radius:12px; background:color-mix(in srgb,var(--surface) 70%,transparent); border:1px solid var(--line); border-left:3px solid var(--green); }
 .when { display:flex; flex-direction:column; min-width:84px; color:var(--green); font-size:13px; }
 .when span { color:var(--txt); font-variant-numeric:tabular-nums; }
 .what { display:flex; flex-direction:column; min-width:0; }
@@ -1578,51 +1671,51 @@ small { color:var(--mut); font-size:12px; }
 .empty { color:var(--mut); font-size:14px; padding:8px; }
 .lights { display:grid; grid-template-columns:1fr; gap:8px; }
 .light { all:unset; cursor:pointer; display:flex; align-items:center; justify-content:space-between; padding:10px 12px 10px 16px; border-radius:14px;
-  background:rgba(20,32,52,.7); border:1px solid var(--line); border-left:3px solid #55657d; font-weight:700; font-size:16px; transition:all .2s; }
-.lbulb { width:40px; height:40px; border-radius:10px; display:grid; place-items:center; background:#0b1220; color:#55657d; transition:all .2s; }
-.light.on { border-left-color:var(--yellow); background:linear-gradient(90deg, rgba(247,210,62,.14), rgba(20,32,52,.7)); }
-.light.on .lbulb { color:#ffe27a; box-shadow:0 0 14px rgba(255,226,122,.5); }
+  background:color-mix(in srgb,var(--surface) 70%,transparent); border:1px solid var(--line); border-left:3px solid var(--dim); font-weight:700; font-size:16px; transition:all .2s; }
+.lbulb { width:40px; height:40px; border-radius:10px; display:grid; place-items:center; background:var(--deep); color:var(--dim); transition:all .2s; }
+.light.on { border-left-color:var(--yellow); background:linear-gradient(90deg, color-mix(in srgb,var(--yellow) 14%,transparent), color-mix(in srgb,var(--surface) 70%,transparent)); }
+.light.on .lbulb { color:var(--yellow); box-shadow:0 0 14px color-mix(in srgb,var(--yellow) 50%,transparent); }
 .light.na { opacity:.45; }
 
 footer { grid-area:foot; text-align:center; font-size:12px; color:var(--mut); }
 .status { display:flex; justify-content:center; gap:18px; color:var(--green); font-weight:600; margin-top:3px; }
 
-.tabs { margin-left:auto; display:flex; background:rgba(0,0,0,.25); border-radius:10px; padding:2px; border:1px solid var(--line); }
+.tabs { margin-left:auto; display:flex; background:color-mix(in srgb,var(--shade) 25%,transparent); border-radius:10px; padding:2px; border:1px solid var(--line); }
 .tabs button { all:unset; cursor:pointer; padding:4px 10px; font-size:12px; font-weight:600; color:var(--mut); border-radius:8px; }
-.tabs button.on { background:rgba(94,224,107,.2); color:var(--green); }
+.tabs button.on { background:color-mix(in srgb,var(--green) 20%,transparent); color:var(--green); }
 .tabs button:disabled { opacity:.35; cursor:default; }
 .chart.tall { height:150px; }
-.prog { height:5px; border-radius:3px; background:rgba(255,255,255,.08); margin:4px 8px 2px; overflow:hidden; }
+.prog { height:5px; border-radius:3px; background:color-mix(in srgb,var(--ink) 8%,transparent); margin:4px 8px 2px; overflow:hidden; }
 .prog i { display:block; height:100%; width:0; background:linear-gradient(90deg,var(--green),var(--yellow)); transition:width .6s; }
-.c-act { background:var(--green); } .c-norm { background:#7f95bf; }
+.c-act { background:var(--green); } .c-norm { background:var(--slate); }
 .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
-.chip { font-size:12px; padding:4px 8px; border-radius:9px; background:rgba(20,32,52,.75); border:1px solid var(--line); color:var(--mut); }
+.chip { font-size:12px; padding:4px 8px; border-radius:9px; background:color-mix(in srgb,var(--surface) 75%,transparent); border:1px solid var(--line); color:var(--mut); }
 .chip b { color:var(--txt); font-weight:700; }
-.chip.best { border-color:rgba(67,214,166,.6); } .chip.best b { color:#43d6a6; }
+.chip.best { border-color:color-mix(in srgb,var(--teal) 60%,transparent); } .chip.best b { color:var(--teal); }
 rect.past { opacity:.3; }
 .ln-f { fill:none; stroke:var(--yellow); stroke-width:2; stroke-linejoin:round; }
 .ln-a { fill:none; stroke:var(--green); stroke-width:2.5; stroke-linejoin:round; }
-.nowl { stroke:#fff; stroke-width:1.5; stroke-dasharray:4 4; opacity:.85; }
-.grid { stroke:rgba(255,255,255,.07); stroke-width:1; }
-.zero { stroke:rgba(255,255,255,.35); stroke-width:1; }
-.nowlbl { position:absolute; top:2px; font-size:10px; font-weight:700; color:#0e1726; background:#fff; padding:0 5px; border-radius:6px; transform:translateX(-50%); }
+.nowl { stroke:var(--strong); stroke-width:1.5; stroke-dasharray:4 4; opacity:.85; }
+.grid { stroke:color-mix(in srgb,var(--ink) 7%,transparent); stroke-width:1; }
+.zero { stroke:color-mix(in srgb,var(--ink) 35%,transparent); stroke-width:1; }
+.nowlbl { position:absolute; top:2px; font-size:10px; font-weight:700; color:var(--bg2); background:var(--strong); padding:0 5px; border-radius:6px; transform:translateX(-50%); }
 .ymax { position:absolute; left:10px; top:4px; font-size:10px; color:var(--mut); }
 .nodata { display:grid; place-items:center; height:100%; color:var(--mut); font-size:13px; }
 .legend span:empty { display:none; }
 
 .gasp { grid-area:lights; }
-.c-gas { background:#ffb347; }
+.c-gas { background:var(--gas); }
 .gbar { fill:url(#gg); } .gbar.today { fill:url(#gp); }
-.gline { fill:none; stroke-width:2.5; stroke-linejoin:round; } .gline.price { stroke:#5aa9ff; } .gline.temp { stroke:var(--cyan); stroke-dasharray:6 4; }
+.gline { fill:none; stroke-width:2.5; stroke-linejoin:round; } .gline.price { stroke:var(--blue); } .gline.temp { stroke:var(--cyan); stroke-dasharray:6 4; }
 .vls { position:absolute; inset:6px; pointer-events:none; }
 .vl { position:absolute; transform:translateX(-50%); font-size:11px; font-weight:800; color:#3a1c05; white-space:nowrap; }
-.ldot { position:absolute; width:9px; height:9px; border-radius:50%; transform:translate(-50%,-50%); border:2px solid #0e1726; }
-.ldot.price { background:#5aa9ff; } .ldot.temp { background:var(--cyan); }
-.ymax.r, .ymin.r { left:auto; right:8px; z-index:2; background:rgba(14,23,38,.88); border:1px solid var(--line); border-radius:6px; padding:1px 6px; font-weight:700; } .ymin.r { top:auto; bottom:8px; position:absolute; font-size:10px; }
-.ymax.r.price, .ymin.r.price { color:#8cc4ff; } .ymax.r.temp, .ymin.r.temp { color:var(--cyan); }
+.ldot { position:absolute; width:9px; height:9px; border-radius:50%; transform:translate(-50%,-50%); border:2px solid var(--bg2); }
+.ldot.price { background:var(--blue); } .ldot.temp { background:var(--cyan); }
+.ymax.r, .ymin.r { left:auto; right:8px; z-index:2; background:color-mix(in srgb,var(--deep) 88%,transparent); border:1px solid var(--line); border-radius:6px; padding:1px 6px; font-weight:700; } .ymin.r { top:auto; bottom:8px; position:absolute; font-size:10px; }
+.ymax.r.price, .ymin.r.price { color:var(--blue-lbl); } .ymax.r.temp, .ymin.r.temp { color:var(--cyan); }
 .pvl { position:absolute; top:3px; left:6px; right:6px; height:14px; pointer-events:none; }
 .pl { position:absolute; transform:translateX(-50%); font-size:10.5px; font-weight:700; white-space:nowrap; }
-.pl.price { color:#8cc4ff; } .pl.temp { color:var(--cyan); }
+.pl.price { color:var(--blue-lbl); } .pl.temp { color:var(--cyan); }
 .legend .tabs.small { margin-left:auto; } .tabs.small button { padding:2px 8px; font-size:11px; }
 
 .duo { display:flex; flex-direction:column; }
@@ -1630,7 +1723,7 @@ rect.past { opacity:.3; }
 .duo .bigprice { height:40px; align-items:center; }
 .duo .bigprice small { margin-left:auto; text-align:right; }
 .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:6px 0 2px; }
-.st { min-height:72px; background:rgba(20,32,52,.7); border:1px solid var(--line); border-radius:12px; padding:8px 10px; display:flex; flex-direction:column; justify-content:center; gap:1px; min-width:0; }
+.st { min-height:72px; background:color-mix(in srgb,var(--surface) 70%,transparent); border:1px solid var(--line); border-radius:12px; padding:8px 10px; display:flex; flex-direction:column; justify-content:center; gap:1px; min-width:0; }
 .st small { font-size:11px; text-transform:uppercase; letter-spacing:.4px; font-weight:700; }
 .st small, .st b, .st em { line-height:1.25; }
 .st b { font-size:18px; white-space:nowrap; }
@@ -1642,70 +1735,70 @@ rect.past { opacity:.3; }
 
 #pricechart { touch-action: pan-y; cursor: crosshair; }
 .ptip { position:absolute; top:18px; z-index:4; pointer-events:none; display:flex; flex-direction:column; gap:1px; min-width:120px;
-  background:rgba(11,18,32,.95); border:1px solid rgba(255,255,255,.25); border-radius:10px; padding:6px 10px; font-size:12px;
-  box-shadow:0 6px 18px rgba(0,0,0,.45); white-space:nowrap; }
+  background:color-mix(in srgb,var(--deep) 95%,transparent); border:1px solid color-mix(in srgb,var(--ink) 25%,transparent); border-radius:10px; padding:6px 10px; font-size:12px;
+  box-shadow:0 6px 18px color-mix(in srgb,var(--shade) 45%,transparent); white-space:nowrap; }
 .ptip b { color:var(--mut); font-size:11px; font-weight:700; }
 .ptip strong { font-size:18px; color:var(--txt); }
 .ptip em { font-style:normal; color:var(--mut); font-size:11px; }
-rect.sel { opacity:1 !important; stroke:#fff; stroke-width:2; vector-effect:non-scaling-stroke; }
+rect.sel { opacity:1 !important; stroke:var(--strong); stroke-width:2; vector-effect:non-scaling-stroke; }
 
 .usep { display:flex; flex-direction:column; }
 .usep .bigprice { height:40px; align-items:center; }
 .usep .bigprice small { margin-left:auto; text-align:right; }
-.stack { display:flex; height:12px; border-radius:6px; overflow:hidden; background:rgba(255,255,255,.06); margin:6px 0 10px; }
+.stack { display:flex; height:12px; border-radius:6px; overflow:hidden; background:color-mix(in srgb,var(--ink) 6%,transparent); margin:6px 0 10px; }
 .stack i { display:block; height:100%; transition:width .8s ease; }
-.stack i + i { box-shadow:inset 1px 0 0 rgba(14,23,38,.8); }
-.stack i.rest { background:repeating-linear-gradient(45deg, rgba(255,255,255,.12) 0 4px, transparent 4px 8px); }
+.stack i + i { box-shadow:inset 1px 0 0 color-mix(in srgb,var(--deep) 80%,transparent); }
+.stack i.rest { background:repeating-linear-gradient(45deg, color-mix(in srgb,var(--ink) 12%,transparent) 0 4px, transparent 4px 8px); }
 .ulist { display:flex; flex-direction:column; gap:5px; }
 .ur { display:grid; grid-template-columns:24px minmax(0,1.3fr) minmax(0,1fr) 72px; align-items:center; gap:10px; padding:7px 10px; border-radius:10px;
-  background:rgba(20,32,52,.7); border:1px solid var(--line); cursor:pointer; }
+  background:color-mix(in srgb,var(--surface) 70%,transparent); border:1px solid var(--line); cursor:pointer; }
 .ur ha-icon { --mdc-icon-size:20px; }
 .ur .un { font-size:14px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.ur .ub { height:6px; border-radius:3px; background:rgba(255,255,255,.06); overflow:hidden; }
+.ur .ub { height:6px; border-radius:3px; background:color-mix(in srgb,var(--ink) 6%,transparent); overflow:hidden; }
 .ur .ub i { display:block; height:100%; border-radius:3px; transition:width .8s ease; }
 .ur > b { text-align:right; font-size:14px; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .usub { grid-column:2 / -1; display:flex; flex-wrap:wrap; gap:4px 12px; font-size:11.5px; color:var(--mut); margin-top:-2px; }
 .usub b { color:var(--txt); font-weight:700; }
-.ur.hot { border-color:rgba(255,159,64,.45); }
+.ur.hot { border-color:color-mix(in srgb,var(--orange) 45%,transparent); }
 
 .waterp { grid-area:agenda; }
-.c-water { background:#5ec8ff; }
+.c-water { background:var(--water); }
 .wbar { fill:url(#wg); } .wbar.today { fill:url(#wp); }
 .vl.w { color:#06233d; }
 .wlive { margin-left:auto; display:flex; align-items:center; gap:4px; color:var(--mut); font-size:12px; cursor:pointer; }
 .wlive ha-icon { --mdc-icon-size:16px; }
-.wlive.on { color:#5ec8ff; font-weight:700; } .wlive.on ha-icon { animation:pulse 1s infinite; }
+.wlive.on { color:var(--water); font-weight:700; } .wlive.on ha-icon { animation:pulse 1s infinite; }
 .house, .n2 { cursor:pointer; }
 .house::after { content:"details ›"; font-size:10px; color:var(--mut); margin-top:2px; }
-.modal { position:fixed; inset:0; z-index:50; background:rgba(5,10,20,.62); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px);
+.modal { position:fixed; inset:0; z-index:50; background:color-mix(in srgb,var(--deep) 62%,transparent); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px);
   display:flex; align-items:flex-start; justify-content:center; padding:4vh 2vw; overflow-y:auto; }
 .modal[hidden] { display:none; }
-.mbox { position:relative; width:min(920px,100%); background:linear-gradient(180deg,#1a2942,#111b2d); border:1px solid var(--line); border-radius:22px;
-  padding:18px 20px 20px; box-shadow:0 20px 60px rgba(0,0,0,.6); animation:popin .18s ease-out; }
+.mbox { position:relative; width:min(920px,100%); background:linear-gradient(180deg,var(--modal1),var(--modal2)); border:1px solid var(--line); border-radius:22px;
+  padding:18px 20px 20px; box-shadow:0 20px 60px color-mix(in srgb,var(--shade) 60%,transparent); animation:popin .18s ease-out; }
 @keyframes popin { from { transform:translateY(12px) scale(.98); opacity:0; } }
-.mclose { all:unset; cursor:pointer; position:absolute; right:14px; top:14px; width:36px; height:36px; border-radius:50%; display:grid; place-items:center; background:rgba(255,255,255,.08); z-index:2; }
+.mclose { all:unset; cursor:pointer; position:absolute; right:14px; top:14px; width:36px; height:36px; border-radius:50%; display:grid; place-items:center; background:color-mix(in srgb,var(--ink) 8%,transparent); z-index:2; }
 .mpage[hidden] { display:none !important; }
 .mpage h2 { padding-right:46px; }
 .mpage h3 { font-size:15px; margin:16px 0 8px; }
 .gauges { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
-.gauge { background:rgba(20,32,52,.7); border:1px solid var(--line); border-radius:16px; padding:8px 8px 10px; text-align:center; cursor:pointer; }
+.gauge { background:color-mix(in srgb,var(--surface) 70%,transparent); border:1px solid var(--line); border-radius:16px; padding:8px 8px 10px; text-align:center; cursor:pointer; }
 .gsvg { position:relative; max-width:150px; margin:0 auto; }
 .gsvg svg { width:100%; display:block; }
 .gv { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; }
 .gv b { font-size:24px; line-height:1; } .gv small { font-size:11px; color:var(--mut); }
 .gl { font-weight:700; font-size:13px; margin-top:-8px; } .gs { font-size:11px; color:var(--mut); }
 .skhead { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:16px; } .skhead h3 { margin:0; }
-.sknav { display:flex; align-items:center; gap:4px; margin-left:auto; background:rgba(0,0,0,.25); border:1px solid var(--line); border-radius:10px; padding:2px 4px; }
+.sknav { display:flex; align-items:center; gap:4px; margin-left:auto; background:color-mix(in srgb,var(--shade) 25%,transparent); border:1px solid var(--line); border-radius:10px; padding:2px 4px; }
 .sknav button { all:unset; cursor:pointer; padding:0 8px; font-size:18px; color:var(--txt); } .sknav button:disabled { opacity:.25; cursor:default; }
 .sknav b { font-size:12px; min-width:120px; text-align:center; }
 .skhead .tabs { margin-left:0; }
 #sankey { margin-top:10px; }
 .sankey { position:relative; }
 .sankey svg { position:absolute; inset:0; width:100%; height:100%; }
-.snode { position:absolute; width:30%; border-radius:14px; padding:10px 14px; color:#1b2030; display:flex; flex-direction:column; gap:2px; overflow:hidden; box-shadow:0 4px 12px rgba(0,0,0,.25); }
+.snode { position:absolute; width:30%; border-radius:14px; padding:10px 14px; color:var(--on-accent); display:flex; flex-direction:column; gap:2px; overflow:hidden; box-shadow:0 4px 12px color-mix(in srgb,var(--shade) 25%,transparent); }
 .snode.l { left:0; } .snode.r { right:0; }
-.spill { align-self:flex-start; background:rgba(255,255,255,.55); border-radius:10px; padding:1px 10px; font-size:11px; font-weight:800; letter-spacing:.5px; text-transform:uppercase; }
-.snode b { font-size:22px; line-height:1.15; } .snode small { color:rgba(27,32,48,.7); font-size:12px; font-weight:600; }
+.spill { align-self:flex-start; background:color-mix(in srgb,var(--ink) 55%,transparent); border-radius:10px; padding:1px 10px; font-size:11px; font-weight:800; letter-spacing:.5px; text-transform:uppercase; }
+.snode b { font-size:22px; line-height:1.15; } .snode small { color:color-mix(in srgb,var(--on-accent) 70%,transparent); font-size:12px; font-weight:600; }
 .chart.a24 { height:170px; }
 .ymax.r.soc { color:var(--green); background:none; border:0; }
 .chip ha-icon { --mdc-icon-size:14px; vertical-align:-2px; margin-right:3px; }
@@ -1780,6 +1873,11 @@ class ERCEditor extends HTMLElement {
   _render() {
     const cur = Array.isArray(this._c?.sections) ? this._c.sections : ERC_DEFAULTS.sections;
     const order = [...cur.filter((k) => k in ERC_SECTIONS), ...Object.keys(ERC_SECTIONS).filter((k) => !cur.includes(k))];
+    const th = String(this._c?.theme || ERC_DEFAULTS.theme);
+    const isEnt = th.includes(".");
+    const opts = (list, sel) => Object.entries(list).map(([k, n]) => `<option value="${k}" ${k === sel ? "selected" : ""}>${n}</option>`).join("");
+    const entOpt = isEnt ? `<option value="${th.replace(/[&<>"]/g, "")}" selected>Entiteit: ${th.replace(/[&<>"]/g, "")}</option>` : "";
+    const dayNight = th === "auto" || th === "zon" || isEnt;
     this.innerHTML = `<style>
       .erc-ed { font-family: var(--paper-font-body1_-_font-family, sans-serif); }
       .erc-ed p { margin: 4px 0 10px; color: var(--secondary-text-color); font-size: 13px; }
@@ -1791,12 +1889,20 @@ class ERCEditor extends HTMLElement {
         border-radius: 8px; width: 32px; height: 28px; cursor: pointer; margin-left: 4px; }
       .erc-ed button:disabled { opacity: .3; cursor: default; }
       .erc-ed small { color: var(--secondary-text-color); }
-      .erc-ed h4 { margin: 14px 0 6px; }
       .erc-ed .car { display: grid; gap: 6px; }
       .erc-ed .f { display: grid; grid-template-columns: 120px 1fr; align-items: center; cursor: default; }
       .erc-ed .f input { padding: 6px 8px; border: 1px solid var(--divider-color); border-radius: 8px; background: var(--card-background-color); color: var(--primary-text-color); }
+      .erc-ed select { padding: 4px 6px; border-radius: 8px; border: 1px solid var(--divider-color);
+        background: var(--card-background-color); color: var(--primary-text-color); font-size: 14px; max-width: 60%; }
+      .erc-ed h4 { margin: 14px 0 6px; font-size: 14px; }
     </style>
     <div class="erc-ed">
+      <h4>Kleuren</h4>
+      <div class="row"><label>Kleurset</label><select data-opt="theme">${entOpt}${opts(ERC_THEMES, th)}<optgroup label="Dag/nacht">${opts(ERC_THEME_MODES, th)}</optgroup></select></div>
+      ${dayNight ? `
+      <div class="row"><label>Overdag</label><select data-opt="theme_day">${opts(ERC_THEMES, this._c?.theme_day || ERC_DEFAULTS.theme_day)}</select></div>
+      <div class="row"><label>'s Nachts</label><select data-opt="theme_night">${opts(ERC_THEMES, this._c?.theme_night || ERC_DEFAULTS.theme_night)}</select></div>` : ""}
+      <h4>Blokken</h4>
       <p>Zet blokken aan of uit en verschuif ze. Blokken staan per twee naast elkaar; <small>(breed)</small> vult een hele rij.</p>
       ${order.map((k, i) => `<div class="row${cur.includes(k) ? "" : " off"}">
         <label><input type="checkbox" data-k="${k}" ${cur.includes(k) ? "checked" : ""}> ${ERC_SECTIONS[k][0]} ${ERC_SECTIONS[k][1] ? "<small>(breed)</small>" : ""}</label>
@@ -1823,6 +1929,7 @@ class ERCEditor extends HTMLElement {
         slot.appendChild(i);
       }
     });
+    this.querySelectorAll("select[data-opt]").forEach((el) => el.addEventListener("change", () => this._patch({ [el.dataset.opt]: el.value })));
     const read = (o) => o.filter((k) => this.querySelector(`input[data-k="${k}"]`)?.checked);
     this.querySelectorAll("input[data-k]").forEach((el) => el.addEventListener("change", () => this._emit(read(order))));
     this.querySelectorAll("[data-up]").forEach((b) => b.addEventListener("click", () => {

@@ -1,6 +1,11 @@
 # Changelog
 
 ## 0.10.0 (alpha)
+- Kleurthema's: vaste sets `regie` (standaard), `nacht`, `grafiet`, `licht` en `ha` (volgt het Home Assistant-thema).
+- Automatisch wisselen: `theme: auto` (licht/donker van HA) of `theme: zon` (dag/nacht via `sun.sun`), met `theme_day` en `theme_night`.
+- `theme` mag ook een entiteit zijn (input_select met setnaam, of input_boolean: aan = nacht), handig voor automatiseringen.
+- `colors` om losse kleuren te overschrijven, voor alle sets of per set.
+- Alle kleuren in kaart, grafieken en popups komen nu uit één set variabelen; keuze ook in de visuele editor.
 - Volledige evcc-koppeling: met alleen `car_vehicle` (evcc-voertuigkeuze) vult de kaart merk, model, accu, actieradius, laadvermogen, laden/aangesloten, laadplan, sessie en laadmodus zelf in uit de evcc-integratie (marq24/ha-evcc). Eigen instellingen gaan voor.
 - Melding met link naar de evcc-integratie als het gekozen voertuig niet bestaat.
 - Automatische autofoto op merk/model (imagin.studio), met `car_color`; `car_image: none` of `auto`.
