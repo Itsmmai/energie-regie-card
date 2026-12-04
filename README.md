@@ -121,7 +121,7 @@ price: sensor.electricity_price
 De apparatenlijst komt automatisch uit **Instellingen → Energie → Individuele apparaten**, inclusief de hiërarchie ("valt onder"). Zonder Energie-instellingen gebruikt de kaart `consumers: [{entity, name, icon}]`. `consumers_max` bepaalt hoeveel apparaten de popup toont, `standby_power` toont sluimerverbruik.
 
 ## Ontwikkeling
-Eén bestand zonder build-stap: `dist/energie-regie-card.js`. Een nieuwe versie: hoog `ERC_VERSION` op en commit. Daarna een tag `vX.Y.Z` pushen, of in GitHub **Actions → Release → Run workflow** starten; de workflow maakt dan de release met het JS-bestand eraan.
+Eén bestand zonder build-stap: `dist/energie-regie-card.js`. Testen met `npm install && npm test` (syntaxcontrole plus een rooktest met nep-HA). Een nieuwe versie: hoog `ERC_VERSION` op, werk `CHANGELOG.md` bij en start **Actions → Release → Run workflow**. Versies onder 1.0 worden als alpha/pre-release gepubliceerd. Zie ook `CLAUDE.md`.
 
 ## Licentie
 MIT

@@ -1,0 +1,7 @@
+{
+  "name": "energie-regie-card",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --check dist/energie-regie-card.js && node test/smoke.mjs" },
+  "devDependencies": { "linkedom": "^0.18.0" }
+}

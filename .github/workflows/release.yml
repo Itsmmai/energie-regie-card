@@ -25,12 +25,21 @@ jobs:
             [ "$TAG" = "$FILE_VER" ] || { echo "ERC_VERSION ($FILE_VER) komt niet overeen met tag $TAG"; exit 1; }
           fi
           echo "version=$FILE_VER" >> "$GITHUB_OUTPUT"
-      - name: Syntaxcontrole
-        run: node --check dist/energie-regie-card.js
+          # onder 1.0 = alpha: naam met (alpha) en gemarkeerd als pre-release
+          if [ "${FILE_VER%%.*}" = "0" ]; then
+            echo "suffix= (alpha)" >> "$GITHUB_OUTPUT"; echo "pre=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "suffix=" >> "$GITHUB_OUTPUT"; echo "pre=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Tests
+        run: npm install --no-audit --no-fund && npm test
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.version }}
-          name: EnergieRegie ${{ steps.ver.outputs.version }}
+          name: EnergieRegie ${{ steps.ver.outputs.version }}${{ steps.ver.outputs.suffix }}
+          prerelease: ${{ steps.ver.outputs.pre }}
           target_commitish: ${{ github.sha }}
           files: dist/energie-regie-card.js
           generate_release_notes: true

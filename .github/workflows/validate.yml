@@ -10,7 +10,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: node --check dist/energie-regie-card.js
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm install --no-audit --no-fund && npm test
   hacs:
     # de HACS-controle kan alleen openbare repo's valideren
     if: ${{ !github.event.repository.private }}
