@@ -59,5 +59,5 @@ Visueel testen kan alleen in Ab's eigen HA; vraag hem dan te kijken.
 - Hardware/integraties: Sigenergy-accu en -omvormer, evcc (wallbox, zonneprognose), Frank Energie (prijzen), WaterP1-meter, FordPass.
 - Open punt: de lijn "werkelijk" in het zonneblok (`pv_power` = `sensor.sigen_plant_sigen_pv_power`) lijkt te laag te meten;
   mogelijk is `sensor.sigen_plant_pv_power_2` beter.
-- Ideeën: entiteit-kiezers in de editor, blok voor warmtepomp/stadsverwarming.
+- Ideeën: entiteit-kiezers in de editor, blok voor warmtepomp/stadsverwarming, een screenshot in de README (dan `images` weer uit de ignore-lijst van `validate.yml` halen; nodig voor opname in de standaard HACS-catalogus).
 - Kleine, makkelijk terug te draaien HA-wijzigingen mag je doen; vraag eerst bij herstarts, updates, restores en beveiliging.
