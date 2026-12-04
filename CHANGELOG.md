@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.0 (alpha)
+- Kleurthema's: vaste sets `regie` (standaard), `nacht`, `grafiet`, `licht` en `ha` (volgt het Home Assistant-thema).
+- Automatisch wisselen: `theme: auto` (licht/donker van HA) of `theme: zon` (dag/nacht via `sun.sun`), met `theme_day` en `theme_night`.
+- `theme` mag ook een entiteit zijn (input_select met setnaam, of input_boolean: aan = nacht), handig voor automatiseringen.
+- `colors` om losse kleuren te overschrijven, voor alle sets of per set.
+- Alle kleuren in kaart, grafieken en popups komen nu uit één set variabelen; keuze ook in de visuele editor.
+
 ## 0.9.0 (alpha, eerste openbare versie)
 - Geen persoonlijke standaard-entiteiten meer; alles moet in de kaartconfig.
 - Nieuwe opties `battery_name` en `irradiance_source`.
