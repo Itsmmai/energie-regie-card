@@ -43,6 +43,16 @@ const ERC_DEFAULTS = {
   calendars: [], calendar_days: 7, calendar_max: 4, lights: [],
 };
 
+// laad-entiteiten van de evcc-integratie (https://github.com/marq24/ha-evcc); {p} = bv. evcc_wallbox
+const ERC_EVCC_MAP = {
+  car_soc: "sensor.{p}_vehicle_soc", car_range: "sensor.{p}_vehicle_range",
+  charge_power: "sensor.{p}_charge_power", charging: "binary_sensor.{p}_charging",
+  connected: "binary_sensor.{p}_connected", plan_end: "sensor.{p}_plan_projected_end",
+  plan_time: "sensor.{p}_effective_plan_time", session_energy: "sensor.{p}_session_energy",
+  session_price: "sensor.{p}_session_price", evcc_mode: "select.{p}_mode",
+};
+const ERC_EVCC_LINK = "https://github.com/marq24/ha-evcc";
+
 const WEATHER_ICONS = {
   "clear-night": "mdi:weather-night", cloudy: "mdi:weather-cloudy", exceptional: "mdi:alert-circle-outline",
   fog: "mdi:weather-fog", hail: "mdi:weather-hail", lightning: "mdi:weather-lightning",
@@ -63,7 +73,8 @@ const d0Plus = (d0, i) => d0 + i * 900000;
 
 class EnergieRegieCard extends HTMLElement {
   setConfig(config) {
-    this._config = { ...ERC_DEFAULTS, ...(config || {}) };
+    this._user = { ...(config || {}) };
+    this._config = { ...ERC_DEFAULTS, ...this._user };
     this._built = false;
     this._priceKey = this._solarKey = this._gasKey = this._waterKey = this._skKey = null;
     this._useT = 0;
@@ -79,6 +90,7 @@ class EnergieRegieCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
+    this._applyEvcc();
     if (!this._built) this._build();
     if (!this._weatherSub && this._wid()) this._subscribeWeather();
     const now = Date.now();
@@ -244,6 +256,7 @@ class EnergieRegieCard extends HTMLElement {
               <button data-mode="now"><ha-icon icon="mdi:flash"></ha-icon>Nu</button>
             </div>
           </div>
+          <div class="evccnote" id="evccnote" hidden>Voertuig <b>${_e(c.car_vehicle)}</b> niet gevonden. Installeer de <a href="${ERC_EVCC_LINK}" target="_blank" rel="noopener">evcc-integratie</a> (HACS) en kies het evcc-voertuig.</div>
           <div class="carimg"><img id="carimg" alt=""><ha-icon class="carfb" icon="mdi:car-side"></ha-icon><div class="plug" id="plug"></div></div>
           <div class="tiles3">
             <div class="tile" data-more="car_soc"><small>Accu</small><b><ha-icon id="carbatt" icon="mdi:battery"></ha-icon><span id="csoc">–</span></b></div>
@@ -490,6 +503,8 @@ class EnergieRegieCard extends HTMLElement {
     const sp = this._num(c.session_price);
     this._set("#cprice", sp === null ? "–" : `€ ${nl(sp, 2)}`);
     const car = this._car();
+    const note = this._$("#evccnote");
+    if (note) note.hidden = !c.car_vehicle || !!this._st(c.car_vehicle);
     this._set("#cmake", car.make);
     this._set("#cmodel", car.model);
     const img = this._$("#carimg");
@@ -540,6 +555,19 @@ class EnergieRegieCard extends HTMLElement {
     this._set("#ems", `EMS: ${ems ? ems.replace(/_/g, " ") : "–"}`);
     const modeNl = { off: "uit", smart: "slim", now: "direct", pv: "zon", minpv: "min+zon" }[mode] || mode || "–";
     this._set("#evccmode", `Laden: ${modeNl} (evcc)`);
+  }
+
+  // evcc-koppeling: met car_vehicle = select.<prefix>_vehicle_name vult de kaart alle laad-entiteiten
+  // van de evcc-integratie (marq24/ha-evcc) zelf in, tenzij je ze in de config zelf opgeeft.
+  _applyEvcc() {
+    const c = this._config, m = /^select\.(.+)_vehicle_name$/.exec(c.car_vehicle || "");
+    if (!m || !this._hass) return;
+    for (const [k, id] of Object.entries(ERC_EVCC_MAP)) {
+      if (this._user[k]) continue;
+      const e = id.replace("{p}", m[1]);
+      const v = this._hass.states[e] ? e : null;
+      if (c[k] !== v) c[k] = v;
+    }
   }
 
   // naam en foto van de auto: evcc-voertuig > car_name/car_model; foto: eigen pad > image-entiteit > automatisch
@@ -1494,6 +1522,9 @@ small { color:var(--mut); font-size:12px; }
 .modes button.active { background:rgba(94,224,107,.2); border-color:rgba(94,224,107,.7); color:var(--green); box-shadow:0 0 12px rgba(94,224,107,.3); }
 .carimg { position:relative; flex:1; min-height:150px; display:grid; place-items:center; }
 .carimg img { max-width:92%; max-height:190px; object-fit:contain; filter: drop-shadow(0 14px 18px rgba(0,0,0,.55)); }
+.evccnote { font-size:12px; color:var(--mut); background:rgba(255,190,80,.12); border:1px solid rgba(255,190,80,.4); border-radius:10px; padding:6px 10px; }
+.evccnote a { color:var(--cyan); }
+.evccnote[hidden] { display:none; }
 .carimg .carfb { display:none; --mdc-icon-size:110px; color:rgba(255,255,255,.18); }
 .carimg.noimg img { display:none; }
 .carimg.noimg .carfb { display:block; }
@@ -1775,7 +1806,7 @@ class ERCEditor extends HTMLElement {
       <div class="car">
         ${ERC_CAR_FIELDS.map(([k, l, ph]) => `<div class="f"><span>${l}</span>${k === "car_vehicle" ? `<span class="pick" data-pick="${k}"></span>` : `<input data-f="${k}" placeholder="${ph}" value="${ercEsc(this._c?.[k] ?? "")}">`}</div>`).join("")}
       </div>
-      <p><small>Kies het evcc-voertuig (<code>select.evcc_…_vehicle_name</code>) om merk en model van de auto aan de lader over te nemen. Zonder eigen foto of image-entiteit zoekt de kaart een foto op merk, model en kleur (imagin.studio). <code>none</code> = geen foto.</small></p>
+      <p><small><b>Koppeling met evcc:</b> kies het evcc-voertuig (<code>select.evcc_…_vehicle_name</code>). De kaart neemt dan merk, model, accu, actieradius, laadvermogen, aangesloten/laden, laadplan, sessie en laadmodus zelf over van dat laadpunt. Nodig: een draaiende <a href="https://evcc.io" target="_blank" rel="noopener">evcc</a> en de <a href="${ERC_EVCC_LINK}" target="_blank" rel="noopener">evcc-integratie (HACS: marq24/ha-evcc)</a>. Wat je zelf in YAML invult gaat altijd voor. Zonder eigen foto of image-entiteit zoekt de kaart een foto op merk, model en kleur (imagin.studio). <code>none</code> = geen foto.</small></p>
       <p>Overige entiteiten pas je aan in de code-editor (YAML); zonder instellingen gebruikt de kaart de standaardwaarden.</p>
     </div>`;
     this.querySelectorAll("input[data-f]").forEach((el) => el.addEventListener("change", () => this._patch({ [el.dataset.f]: el.value.trim() })));
@@ -1783,7 +1814,7 @@ class ERCEditor extends HTMLElement {
       const k = slot.dataset.pick;
       if (customElements.get("ha-entity-picker")) {
         const p = document.createElement("ha-entity-picker");
-        p.hass = this._hass; p.value = this._c?.[k] || ""; p.includeDomains = ["select"]; p.allowCustomEntity = true;
+        p.hass = this._hass; p.value = this._c?.[k] || ""; p.includeDomains = ["select"]; p.entityFilter = (st) => st.entity_id.endsWith("_vehicle_name"); p.allowCustomEntity = true;
         p.addEventListener("value-changed", (ev) => this._patch({ [k]: ev.detail?.value || "" }));
         slot.appendChild(p);
       } else {

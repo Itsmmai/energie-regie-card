@@ -26,14 +26,19 @@ const hass = { states, connection: { subscribeMessage: async () => () => {} },
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 states["select.evcc_lp_vehicle_name"] = { state: "db:1", attributes: { vehicle: { name: "Ford Kuga" } } };
+states["sensor.evcc_lp_vehicle_soc"] = { state: "64", attributes: {} };
+states["binary_sensor.evcc_lp_charging"] = { state: "on", attributes: {} };
 const auto = { car_vehicle: "select.evcc_lp_vehicle_name", car_color: "blue" };
 let fail = 0;
-for (const [name, cfg] of [["leeg", {}], ["voorbeeld", example], ["auto-evcc", auto]]) {
+for (const [name, cfg] of [["leeg", {}], ["voorbeeld", example], ["auto-evcc", auto], ["evcc-ontbreekt", { car_vehicle: "select.evcc_x_vehicle_name" }]]) {
   const el = document.createElement("energie-regie-card"); document.body.appendChild(el);
   try { el.setConfig(cfg); el.hass = hass; await wait(200); el.hass = { ...hass }; await wait(200);
     if (!el.shadowRoot?.querySelector(".wrap")) throw new Error("geen .wrap gerenderd");
+    if (name === "evcc-ontbreekt" && el.shadowRoot.querySelector("#evccnote")?.hidden) throw new Error("geen evcc-melding");
     if (name === "auto-evcc") {
       const m = el.shadowRoot.querySelector("#cmake")?.textContent, src = el.shadowRoot.querySelector("#carimg")?.getAttribute("src") || "";
+      if (el.shadowRoot.querySelector("#csoc")?.textContent !== "64%") throw new Error("evcc-soc niet overgenomen");
+      if (!el.shadowRoot.querySelector("#evccnote")?.hidden) throw new Error("evcc-melding zichtbaar");
       if (m !== "Ford" || !src.includes("modelFamily=kuga") || !src.includes("paintDescription=blue")) throw new Error(`auto: ${m} ${src}`);
     }
     console.log(`ok   ${name}`);
